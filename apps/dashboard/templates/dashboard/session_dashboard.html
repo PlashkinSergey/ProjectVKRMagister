@@ -1,0 +1,311 @@
+{% extends "base.html" %}
+{% block title %}Дашборд сессии #{{ session_id }} — Детектор дрейфа{% endblock %}
+
+{% block content %}
+{% if not_found %}
+  <div class="card-surface">
+    {% include "partials/_empty_state.html" with title="Сессия не найдена" subtitle="Возможно, она удалена или у вас нет доступа." %}
+    <div class="text-center pb-4">
+      <a href="{% url 'dashboard:sessions' %}" class="btn-primary-gradient">
+        <i class="bi bi-arrow-left me-1"></i> К списку сессий
+      </a>
+    </div>
+  </div>
+{% else %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Дашборд сессии #{{ session.id }}</h1>
+    <p class="page-subtitle">
+      {{ session.source_name }}
+      · <span class="text-capitalize">{{ session.scenario }}</span>
+      · <span class="badge-status {% if session.status == 'running' %}pending{% else %}confirmed{% endif %}">
+          {{ session.status }}
+        </span>
+    </p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'dashboard:sessions' %}" class="btn-ghost">
+      <i class="bi bi-arrow-left me-1"></i> К списку
+    </a>
+    <a href="{% url 'dashboard:session' session.id %}" class="btn-primary-gradient">
+      <i class="bi bi-graph-up me-1"></i> Краткий просмотр
+    </a>
+  </div>
+</div>
+
+<div class="stats-grid stagger mb-4">
+  {% include "partials/_stat_card.html" with icon="bi-activity" value=stats.total_points label="Точек в потоке" accent="indigo" %}
+  {% include "partials/_stat_card.html" with icon="bi-broadcast-pin" value=stats.events_count label="Событий дрейфа" accent="amber" %}
+  {% include "partials/_stat_card.html" with icon="bi-check-circle" value=stats.confirmed_count label="Подтверждено" accent="green" %}
+  {% include "partials/_stat_card.html" with icon="bi-speedometer2" value=stats.avg_pvalue label="Средний p-value" accent="purple" %}
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-8">
+    <div class="chart-card h-100">
+      <div class="chart-card-title">
+        <div>
+          <h3>Среднее значение в потоке</h3>
+          <div class="subtitle">скользящее окно, {{ stats.snapshots_count }} срезов</div>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap"><canvas id="streamChart"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="chart-card h-100">
+      <div class="chart-card-title"><h3>Распределение алгоритмов</h3></div>
+      <div class="chart-canvas-wrap"><canvas id="algoChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  {% if show_ks_chart %}
+  <div class="col-lg-6">
+    <div class="chart-card">
+      <div class="chart-card-title">
+        <h3>KS p-value</h3>
+        <span class="subtitle">порог 0.05</span>
+      </div>
+      <div class="chart-canvas-wrap chart-canvas-sm"><canvas id="ksChart"></canvas></div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if show_kl_chart %}
+  <div class="col-lg-6">
+    <div class="chart-card">
+      <div class="chart-card-title">
+        <h3>KL-дивергенция</h3>
+        <span class="subtitle">порог 0.1</span>
+      </div>
+      <div class="chart-canvas-wrap chart-canvas-sm"><canvas id="klChart"></canvas></div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if show_adwin_chart %}
+  <div class="col-lg-6">
+    <div class="chart-card">
+      <div class="chart-card-title"><h3>ADWIN: ширина окна</h3></div>
+      <div class="chart-canvas-wrap chart-canvas-sm"><canvas id="adwinChart"></canvas></div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="col-lg-6">
+    <div class="chart-card">
+      <div class="chart-card-title"><h3>Стандартное отклонение</h3></div>
+      <div class="chart-canvas-wrap chart-canvas-sm"><canvas id="stdChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="card-surface mb-4">
+  <div class="card-header-clean">
+    <h2>События дрейфа ({{ events|length }})</h2>
+    {% if events %}
+      <span class="badge-status confirmed">{{ stats.confirmed_count }} подтверждено</span>
+    {% endif %}
+  </div>
+
+  {% if events %}
+    <div class="table-responsive">
+      <table class="table-clean">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Время</th>
+            <th>Алгоритм</th>
+            <th>Тип дрейфа</th>
+            <th>Score</th>
+            <th>Порог</th>
+            <th>Статус</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for e in events %}
+            <tr>
+              <td class="text-muted font-monospace">#{{ e.id }}</td>
+              <td>{{ e.detected_at }}</td>
+              <td>
+                <span class="badge-algo {{ e.algorithm }}"
+                      data-detector-code="{{ e.algorithm }}"
+                      style="cursor: pointer;"
+                      title="Клик — описание алгоритма">
+                  {{ e.algorithm }}
+                </span>
+              </td>
+              <td class="text-capitalize">{{ e.drift_type }}</td>
+              <td><strong>{{ e.score|floatformat:4 }}</strong></td>
+              <td class="text-muted">{{ e.threshold|floatformat:4 }}</td>
+              <td>
+                {% if e.confirmed %}
+                  <span class="badge-status confirmed"><i class="bi bi-check2"></i> да</span>
+                {% else %}
+                  <span class="badge-status pending"><i class="bi bi-clock"></i> нет</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% include "partials/_empty_state.html" with title="События не обнаружены" subtitle="Дрейф не был зафиксирован в этой сессии." %}
+  {% endif %}
+</div>
+
+{% if detectors_info %}
+<div class="card-surface">
+  <div class="card-header-clean">
+    <h2>Алгоритмы, использованные в анализе</h2>
+    <span class="text-muted small">клик по карточке — подробное описание</span>
+  </div>
+  <div class="p-4">
+    <div class="row g-3">
+      {% for d in detectors_info %}
+        <div class="col-md-6">
+          <div class="border rounded-3 p-3 h-100 detector-card"
+               data-detector-code="{{ d.code }}"
+               style="cursor: pointer; transition: all 0.2s;">
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <span class="badge-algo {{ d.code }}">{{ d.code }}</span>
+              <span class="fw-semibold">{{ d.name }}</span>
+              <span class="text-muted small ms-auto">{{ d.kind }}</span>
+            </div>
+            <p class="small text-muted mb-0">{{ d.description }}</p>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% endif %}
+
+{{ metrics|json_script:"metrics-data" }}
+{{ algo_distribution|json_script:"algo-distribution-data" }}
+{{ detectors_info|json_script:"detectors-info-data" }}
+{% include "partials/_detector_modal.html" %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+{% if not not_found %}
+  const metrics = JSON.parse(document.getElementById('metrics-data').textContent);
+  const algoDist = JSON.parse(document.getElementById('algo-distribution-data').textContent);
+  const DETECTORS_INFO = JSON.parse(document.getElementById('detectors-info-data').textContent);
+
+  const hasMetrics = metrics && metrics.labels && metrics.labels.length > 0;
+  const hasEvents = algoDist && algoDist.labels && algoDist.labels.length > 0;
+
+  if (hasMetrics) {
+    DriftCharts.lineChart(document.getElementById('streamChart'), {
+      labels: metrics.labels, data: metrics.mean,
+      label: 'mean', color: '#4f46e5',
+    });
+
+    const ksCanvas = document.getElementById('ksChart');
+    if (ksCanvas) {
+      DriftCharts.lineChart(ksCanvas, {
+        labels: metrics.labels, data: metrics.ks_pvalue,
+        label: 'p-value', color: '#10b981',
+        threshold: 0.05, yMin: 0, yMax: 1,
+      });
+    }
+
+    const klCanvas = document.getElementById('klChart');
+    if (klCanvas) {
+      DriftCharts.lineChart(klCanvas, {
+        labels: metrics.labels, data: metrics.kl_value,
+        label: 'KL', color: '#f59e0b',
+        threshold: 0.1, yMin: 0,
+      });
+    }
+
+    const adwinCanvas = document.getElementById('adwinChart');
+    if (adwinCanvas) {
+      DriftCharts.lineChart(adwinCanvas, {
+        labels: metrics.labels, data: metrics.adwin_value,
+        label: 'width', color: '#4f46e5',
+      });
+    }
+
+    const stdCanvas = document.getElementById('stdChart');
+    if (stdCanvas) {
+      DriftCharts.lineChart(stdCanvas, {
+        labels: metrics.labels, data: metrics.std,
+        label: 'std', color: '#8b5cf6',
+      });
+    }
+  } else {
+    document.querySelectorAll('.chart-canvas-wrap').forEach(wrap => {
+      wrap.innerHTML = '<div class="text-center text-muted py-5">Нет данных для отображения</div>';
+      wrap.style.height = 'auto';
+    });
+  }
+
+  if (hasEvents) {
+    const palette = {
+      ADWIN: '#4f46e5',
+      KS: '#10b981',
+      KL: '#f59e0b',
+      CONSENSUS: '#8b5cf6',
+    };
+    const colors = algoDist.labels.map(l => palette[l] || '#94a3b8');
+
+    const algoCanvas = document.getElementById('algoChart');
+    if (algoCanvas) {
+      DriftCharts.doughnut(algoCanvas, {
+        labels: algoDist.labels,
+        data: algoDist.values,
+        colors,
+      });
+    }
+  } else {
+    const canvas = document.getElementById('algoChart');
+    if (canvas) {
+      canvas.parentElement.innerHTML = '<div class="text-center text-muted py-5">Событий нет</div>';
+      canvas.parentElement.style.height = 'auto';
+    }
+  }
+
+  function openDetectorModal(code) {
+    const info = DETECTORS_INFO.find(d => d.code === code);
+    if (!info) return;
+
+    document.getElementById('detectorModalName').textContent = info.name;
+    document.getElementById('detectorModalCode').textContent = info.code;
+    document.getElementById('detectorModalCode').className = 'badge-algo ' + info.code;
+    document.getElementById('detectorModalKind').textContent =
+      ({online: 'Онлайн-алгоритм', offline: 'Оффлайн-алгоритм', consensus: 'Консенсус-правило'})[info.kind] || info.kind;
+    document.getElementById('detectorModalDesc').textContent = info.description || '—';
+    document.getElementById('detectorModalThreshold').textContent =
+      info.default_threshold != null ? info.default_threshold : '—';
+    document.getElementById('detectorModalParams').textContent =
+      JSON.stringify(info.params || {}, null, 2);
+
+    new bootstrap.Modal(document.getElementById('detectorModal')).show();
+  }
+
+  document.querySelectorAll('[data-detector-code]').forEach(el => {
+    el.addEventListener('click', () => openDetectorModal(el.dataset.detectorCode));
+  });
+
+  document.querySelectorAll('.detector-card').forEach(card => {
+    card.addEventListener('mouseenter', () => {
+      card.style.borderColor = 'var(--primary)';
+      card.style.background = 'var(--primary-soft)';
+    });
+    card.addEventListener('mouseleave', () => {
+      card.style.borderColor = '';
+      card.style.background = '';
+    });
+  });
+{% endif %}
+</script>
+{% endblock %}

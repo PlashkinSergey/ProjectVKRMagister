@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}Анализ сессии — Детектор дрейфа{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Анализ сессии #{{ session.id }}</h1>
+    <p class="page-subtitle">{{ session.source.name }} · статус {{ session.status }}</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'dashboard:sessions' %}" class="btn-ghost">
+      <i class="bi bi-arrow-left me-1"></i> Назад
+    </a>
+    <a href="{% url 'dashboard:session_dashboard' session.id %}" class="btn-primary-gradient">
+      <i class="bi bi-speedometer2 me-1"></i> Полный дашборд
+    </a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="chart-card mb-3">
+      <div class="chart-card-title">
+        <div>
+          <h3>Значение в потоке</h3>
+          <div class="subtitle">среднее по скользящему окну</div>
+        </div>
+        <span class="badge-algo consensus">live</span>
+      </div>
+      <div class="chart-canvas-wrap"><canvas id="valueChart"></canvas></div>
+    </div>
+
+    {% if show_ks_chart or show_kl_chart %}
+    <div class="row g-3">
+      {% if show_ks_chart %}
+      <div class="col-md-6">
+        <div class="chart-card">
+          <div class="chart-card-title">
+            <h3>KS p-value</h3>
+            <span class="subtitle">порог 0.05</span>
+          </div>
+          <div class="chart-canvas-wrap chart-canvas-sm"><canvas id="ksChart"></canvas></div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if show_kl_chart %}
+      <div class="col-md-6">
+        <div class="chart-card">
+          <div class="chart-card-title">
+            <h3>KL-дивергенция</h3>
+            <span class="subtitle">порог 0.1</span>
+          </div>
+          <div class="chart-canvas-wrap chart-canvas-sm"><canvas id="klChart"></canvas></div>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-4">
+    <div class="chart-card mb-3">
+      <div class="chart-card-title">
+        <h3>События сессии</h3>
+        <span class="text-muted small">{{ events|length }}</span>
+      </div>
+      <div class="p-0" style="max-height: 460px; overflow-y: auto;">
+        {% for e in events %}
+          <div class="d-flex align-items-center gap-2 py-2 px-3 border-bottom">
+            <span class="badge-algo {{ e.algorithm }}"
+                  data-detector-code="{{ e.algorithm }}"
+                  style="cursor: pointer;"
+                  title="Клик — описание алгоритма">
+              {{ e.algorithm }}
+            </span>
+            <div class="flex-grow-1 min-w-0">
+              <div class="small fw-semibold">score {{ e.score|floatformat:3 }}</div>
+              <div class="text-muted" style="font-size: 0.72rem;">
+                {{ e.detected_at|date:"H:i:s" }}
+              </div>
+            </div>
+            {% if e.confirmed %}
+              <i class="bi bi-check-circle-fill text-success"></i>
+            {% else %}
+              <i class="bi bi-clock text-warning"></i>
+            {% endif %}
+          </div>
+        {% empty %}
+          <div class="p-4 text-center text-muted small">
+            События дрейфа не обнаружены
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-card-title"><h3>Сводка</h3></div>
+      <div class="d-flex justify-content-between py-2">
+        <span class="text-muted">Точек обработано</span>
+        <strong>{{ stats.total_points }}</strong>
+      </div>
+      <div class="d-flex justify-content-between py-2 border-top">
+        <span class="text-muted">Дрейфов</span>
+        <strong>{{ stats.events_count }}</strong>
+      </div>
+      <div class="d-flex justify-content-between py-2 border-top">
+        <span class="text-muted">Средний p-value</span>
+        <strong>{{ stats.avg_pvalue }}</strong>
+      </div>
+    </div>
+  </div>
+</div>
+
+{{ metrics|json_script:"metrics-data" }}
+{{ detectors_info|json_script:"detectors-info-data" }}
+{% include "partials/_detector_modal.html" %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const metrics = JSON.parse(document.getElementById('metrics-data').textContent);
+  const DETECTORS_INFO = JSON.parse(document.getElementById('detectors-info-data').textContent);
+
+  const hasMetrics = metrics && metrics.labels && metrics.labels.length > 0;
+
+  if (hasMetrics) {
+    DriftCharts.lineChart(document.getElementById('valueChart'), {
+      labels: metrics.labels, data: metrics.mean,
+      label: 'mean', color: '#4f46e5',
+    });
+
+    const ksCanvas = document.getElementById('ksChart');
+    if (ksCanvas) {
+      DriftCharts.lineChart(ksCanvas, {
+        labels: metrics.labels, data: metrics.ks,
+        label: 'p-value', color: '#10b981', threshold: 0.05, yMin: 0, yMax: 1,
+      });
+    }
+
+    const klCanvas = document.getElementById('klChart');
+    if (klCanvas) {
+      DriftCharts.lineChart(klCanvas, {
+        labels: metrics.labels, data: metrics.kl,
+        label: 'KL', color: '#f59e0b', threshold: 0.1, yMin: 0,
+      });
+    }
+  } else {
+    document.querySelectorAll('.chart-canvas-wrap').forEach(wrap => {
+      wrap.innerHTML = '<div class="text-center text-muted py-5">Нет данных для отображения</div>';
+      wrap.style.height = 'auto';
+    });
+  }
+
+  function openDetectorModal(code) {
+    const info = DETECTORS_INFO.find(d => d.code === code);
+    if (!info) return;
+
+    document.getElementById('detectorModalName').textContent = info.name;
+    document.getElementById('detectorModalCode').textContent = info.code;
+    document.getElementById('detectorModalCode').className = 'badge-algo ' + info.code;
+    document.getElementById('detectorModalKind').textContent =
+      ({online: 'Онлайн-алгоритм', offline: 'Оффлайн-алгоритм', consensus: 'Консенсус-правило'})[info.kind] || info.kind;
+    document.getElementById('detectorModalDesc').textContent = info.description || '—';
+    document.getElementById('detectorModalThreshold').textContent =
+      info.default_threshold != null ? info.default_threshold : '—';
+    document.getElementById('detectorModalParams').textContent =
+      JSON.stringify(info.params || {}, null, 2);
+
+    new bootstrap.Modal(document.getElementById('detectorModal')).show();
+  }
+
+  document.querySelectorAll('[data-detector-code]').forEach(el => {
+    el.addEventListener('click', () => openDetectorModal(el.dataset.detectorCode));
+  });
+</script>
+{% endblock %}

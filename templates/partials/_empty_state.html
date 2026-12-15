@@ -1,0 +1,13 @@
+<div class="empty-state">
+  <svg viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="75" r="60" fill="var(--surface-2)"/>
+    <path d="M40 100 Q 70 60 100 80 T 160 60" stroke="var(--primary)" stroke-width="3"
+          fill="none" stroke-linecap="round" stroke-dasharray="4 6"/>
+    <circle cx="100" cy="75" r="6" fill="var(--primary)"/>
+    <circle cx="160" cy="60" r="4" fill="var(--primary)" opacity="0.5"/>
+    <circle cx="40" cy="100" r="4" fill="var(--primary)" opacity="0.5"/>
+  </svg>
+  <h3>{{ title|default:"Здесь пока пусто" }}</h3>
+  <p>{{ subtitle|default:"Начните с загрузки файла или запуска синтетического потока." }}</p>
+</div>
+

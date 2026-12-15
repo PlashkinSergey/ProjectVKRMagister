@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+{% block title %}Синтетический поток{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Синтетический поток</h1>
+    <p class="page-subtitle">Сгенерируйте поток и выберите алгоритмы анализа</p>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7 col-xl-8">
+    <div class="form-card" style="max-width: none;">
+      <form id="syntheticForm" onsubmit="return false;">
+        {% csrf_token %}
+
+        <div class="mb-4">
+          <label class="form-label">Сценарий дрейфа</label>
+          <div class="row g-2" id="scenarioGroup">
+            <div class="col-6">
+              <label class="border rounded-3 p-3 d-block h-100 scenario-card">
+                <input type="radio" name="scenario" value="abrupt" class="d-none" checked>
+                <div class="d-flex align-items-center gap-2">
+                  <i class="bi bi-lightning-charge text-primary fs-5"></i>
+                  <div>
+                    <div class="fw-semibold">Резкий сдвиг</div>
+                    <div class="text-muted small">abrupt</div>
+                  </div>
+                </div>
+              </label>
+            </div>
+            <div class="col-6">
+              <label class="border rounded-3 p-3 d-block h-100 scenario-card">
+                <input type="radio" name="scenario" value="gradual" class="d-none">
+                <div class="d-flex align-items-center gap-2">
+                  <i class="bi bi-graph-up-arrow text-success fs-5"></i>
+                  <div>
+                    <div class="fw-semibold">Постепенный</div>
+                    <div class="text-muted small">gradual</div>
+                  </div>
+                </div>
+              </label>
+            </div>
+            <div class="col-6">
+              <label class="border rounded-3 p-3 d-block h-100 scenario-card">
+                <input type="radio" name="scenario" value="variance" class="d-none">
+                <div class="d-flex align-items-center gap-2">
+                  <i class="bi bi-arrows-expand text-warning fs-5"></i>
+                  <div>
+                    <div class="fw-semibold">Рост дисперсии</div>
+                    <div class="text-muted small">variance</div>
+                  </div>
+                </div>
+              </label>
+            </div>
+            <div class="col-6">
+              <label class="border rounded-3 p-3 d-block h-100 scenario-card">
+                <input type="radio" name="scenario" value="seasonal" class="d-none">
+                <div class="d-flex align-items-center gap-2">
+                  <i class="bi bi-snow text-info fs-5"></i>
+                  <div>
+                    <div class="fw-semibold">Сезонность</div>
+                    <div class="text-muted small">seasonal</div>
+                  </div>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <label class="form-label mb-0">Алгоритмы анализа</label>
+            <button type="button" id="toggleAllAlgos" class="btn btn-link btn-sm text-decoration-none p-0">
+              Снять / выбрать все
+            </button>
+          </div>
+          <div class="row g-2" id="algorithmsGroup">
+            {% for d in detectors_info %}
+              <div class="col-md-6">
+                <label class="border rounded-3 p-3 d-block h-100 algo-card">
+                  <div class="d-flex align-items-start gap-2">
+                    <input type="checkbox" name="algorithms" value="{{ d.code }}" class="form-check-input mt-1" checked>
+                    <div class="flex-grow-1">
+                      <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="badge-algo {{ d.code }}">{{ d.code }}</span>
+                        <span class="fw-semibold">{{ d.name }}</span>
+                      </div>
+                      <div class="text-muted small">{{ d.description }}</div>
+                    </div>
+                  </div>
+                </label>
+              </div>
+            {% empty %}
+              <div class="col-12">
+                <div class="alert alert-warning mb-0">
+                  Справочник алгоритмов пуст. Выполните <code>python manage.py seed_catalog</code>.
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-md-4">
+            <label class="form-label">Кол-во точек</label>
+            <input type="number" name="n" class="form-control" value="3000" min="100" max="50000">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Seed</label>
+            <input type="number" name="seed" class="form-control" placeholder="случайный">
+          </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-3 mt-4 pt-4 border-top">
+          <button id="submitBtn" type="button" class="btn-primary-gradient">
+            <i class="bi bi-play-fill me-1"></i> Запустить поток
+          </button>
+          <a href="{% url 'dashboard:index' %}" class="btn-ghost">Отмена</a>
+        </div>
+        <p class="text-muted small mt-3 mb-0" id="statusMsg"></p>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-5 col-xl-4">
+    <div class="chart-card mb-4">
+      <div class="chart-card-title"><h3>Предпросмотр</h3></div>
+      <div class="chart-canvas-wrap chart-canvas-sm"><canvas id="previewChart"></canvas></div>
+    </div>
+    <div class="card-surface p-3">
+      <h4 class="h6 fw-bold mb-2">Как это работает</h4>
+      <ol class="small text-muted mb-0 ps-3">
+        <li>Выбираете сценарий, точки и алгоритмы</li>
+        <li>Сервис генерирует поток и создаёт сессию</li>
+        <li>Запускаются только выбранные детекторы</li>
+        <li>Метрики и события сохраняются в БД</li>
+      </ol>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const labels = Array.from({length: 60}, (_, i) => i);
+  const data = labels.map(i => Math.sin(i / 6) * 2 + (i > 30 ? 3 : 0) + (Math.random() - 0.5) * 0.8);
+  DriftCharts.lineChart(document.getElementById('previewChart'), {
+    labels, data, label: 'abrupt preview', color: '#4f46e5',
+  });
+
+  function applyScenarioSelection(scope) {
+    scope.querySelectorAll('.scenario-card').forEach(el => {
+      el.style.borderColor = '';
+      el.style.background = '';
+    });
+    const checked = scope.querySelector('input[name=scenario]:checked');
+    if (checked) {
+      const l = checked.closest('label');
+      l.style.borderColor = 'var(--primary)';
+      l.style.background = 'var(--primary-soft)';
+    }
+  }
+  const scenarioGroup = document.getElementById('scenarioGroup');
+  scenarioGroup.querySelectorAll('input[name=scenario]').forEach(inp => {
+    inp.addEventListener('change', () => applyScenarioSelection(scenarioGroup));
+  });
+  applyScenarioSelection(scenarioGroup);
+
+  function applyAlgoSelection() {
+    document.querySelectorAll('.algo-card').forEach(card => {
+      const cb = card.querySelector('input[type=checkbox]');
+      if (cb && cb.checked) {
+        card.style.borderColor = 'var(--primary)';
+        card.style.background = 'var(--primary-soft)';
+      } else {
+        card.style.borderColor = '';
+        card.style.background = '';
+      }
+    });
+  }
+  document.querySelectorAll('#algorithmsGroup input[type=checkbox]').forEach(cb => {
+    cb.addEventListener('change', applyAlgoSelection);
+  });
+  applyAlgoSelection();
+
+  document.getElementById('toggleAllAlgos').addEventListener('click', () => {
+    const cbs = document.querySelectorAll('#algorithmsGroup input[type=checkbox]');
+    const allChecked = Array.from(cbs).every(c => c.checked);
+    cbs.forEach(c => { c.checked = !allChecked; });
+    applyAlgoSelection();
+  });
+
+  function getCookie(name) {
+    const m = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+    return m ? decodeURIComponent(m[2]) : null;
+  }
+
+  document.getElementById('submitBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('submitBtn');
+    const msg = document.getElementById('statusMsg');
+    const form = document.getElementById('syntheticForm');
+
+    const scenario = form.querySelector('input[name=scenario]:checked').value;
+    const n = parseInt(form.querySelector('input[name=n]').value, 10);
+    const seedRaw = form.querySelector('input[name=seed]').value;
+    const seed = seedRaw ? parseInt(seedRaw, 10) : null;
+    const algorithms = Array.from(
+      form.querySelectorAll('input[name=algorithms]:checked')
+    ).map(el => el.value);
+
+    if (algorithms.length === 0) {
+      msg.textContent = 'Выберите хотя бы один алгоритм анализа.';
+      return;
+    }
+
+    const tokenInput = form.querySelector('input[name=csrfmiddlewaretoken]');
+    const csrf = tokenInput ? tokenInput.value : getCookie('csrftoken');
+
+    btn.disabled = true;
+    msg.textContent = 'Генерация и анализ...';
+
+    try {
+      const resp = await fetch("{% url 'ingestion:api_synthetic' %}", {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrf,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({scenario, n, seed, algorithms}),
+      });
+
+      const text = await resp.text();
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (parseErr) {
+        data = null;
+      }
+
+      if (!resp.ok) {
+        if (data) {
+          msg.textContent = 'Ошибка ' + resp.status + ': ' +
+            (data.detail || JSON.stringify(data));
+        } else {
+          const snippet = text.replace(/\s+/g, ' ').slice(0, 200);
+          msg.textContent = 'Ошибка ' + resp.status + ': ' + snippet;
+        }
+        btn.disabled = false;
+        return;
+      }
+
+      if (!data || !data.session_id) {
+        msg.textContent = 'Некорректный ответ сервера: ' + text.slice(0, 200);
+        btn.disabled = false;
+        return;
+      }
+
+      window.location.href = `/sessions/${data.session_id}/dashboard/`;
+    } catch (e) {
+      msg.textContent = 'Ошибка сети: ' + e.message;
+      btn.disabled = false;
+    }
+  });
+</script>
+{% endblock %}
