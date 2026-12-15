@@ -1,0 +1,15 @@
+<div class="stat-card stat-{{ accent|default:'indigo' }}">
+  <div class="stat-icon"><i class="bi {{ icon }}"></i></div>
+  <div class="stat-body">
+    <div class="stat-value"
+         {% if value != "—" %}data-counter="{{ value }}"{% endif %}>
+      {{ value }}
+    </div>
+    <div class="stat-label">{{ label }}</div>
+  </div>
+  {% if trend %}
+    <div class="stat-trend {% if trend_positive %}up{% else %}down{% endif %}">
+      <i class="bi bi-arrow-{% if trend_positive %}up{% else %}down{% endif %}-right"></i>{{ trend }}
+    </div>
+  {% endif %}
+</div>
