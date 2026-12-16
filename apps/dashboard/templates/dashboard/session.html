@@ -17,6 +17,30 @@
   </div>
 </div>
 
+{% if session.status == 'running' %}
+<div class="alert alert-info d-flex align-items-center gap-2" id="runningBanner">
+  <div class="spinner-border spinner-border-sm" role="status"></div>
+  <div>Анализ выполняется в фоновом режиме... Страница обновится автоматически.</div>
+</div>
+<script>
+  (function() {
+    const KEY = 'drift_poll_{{ session.id }}';
+    const count = parseInt(sessionStorage.getItem(KEY) || '0', 10);
+    if (count < 30) {
+      sessionStorage.setItem(KEY, String(count + 1));
+      setTimeout(() => window.location.reload(), 2500);
+    } else {
+      const banner = document.getElementById('runningBanner');
+      if (banner) banner.innerHTML = '<div>Анализ занимает дольше обычного. Проверьте, запущен ли consumer.</div>';
+    }
+  })();
+</script>
+{% else %}
+<script>
+  sessionStorage.removeItem('drift_poll_{{ session.id }}');
+</script>
+{% endif %}
+
 <div class="row g-3">
   <div class="col-lg-8">
     <div class="chart-card mb-3">

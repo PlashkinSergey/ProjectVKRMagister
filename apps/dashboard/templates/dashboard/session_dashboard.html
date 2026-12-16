@@ -34,6 +34,30 @@
   </div>
 </div>
 
+{% if session.status == 'running' %}
+<div class="alert alert-info d-flex align-items-center gap-2" id="runningBanner">
+  <div class="spinner-border spinner-border-sm" role="status"></div>
+  <div>Анализ выполняется в фоновом режиме... Страница обновится автоматически.</div>
+</div>
+<script>
+  (function() {
+    const KEY = 'drift_poll_{{ session.id }}';
+    const count = parseInt(sessionStorage.getItem(KEY) || '0', 10);
+    if (count < 30) {
+      sessionStorage.setItem(KEY, String(count + 1));
+      setTimeout(() => window.location.reload(), 2500);
+    } else {
+      const banner = document.getElementById('runningBanner');
+      if (banner) banner.innerHTML = '<div>Анализ занимает дольше обычного. Проверьте, запущен ли consumer.</div>';
+    }
+  })();
+</script>
+{% else %}
+<script>
+  sessionStorage.removeItem('drift_poll_{{ session.id }}');
+</script>
+{% endif %}
+
 <div class="stats-grid stagger mb-4">
   {% include "partials/_stat_card.html" with icon="bi-activity" value=stats.total_points label="Точек в потоке" accent="indigo" %}
   {% include "partials/_stat_card.html" with icon="bi-broadcast-pin" value=stats.events_count label="Событий дрейфа" accent="amber" %}

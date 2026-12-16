@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 import numpy as np
@@ -38,8 +38,11 @@ def _persist_analysis_tx(
 ) -> None:
     with transaction.atomic():
         if snapshots:
-            objs = [MetricSnapshot(session_id=session_id, **row) for row in snapshots]
-            MetricSnapshot.objects.bulk_create(objs)
+            objs = [
+                MetricSnapshot(session_id=session_id, **row)
+                for row in snapshots
+            ]
+            MetricSnapshot.objects.bulk_create(objs, ignore_conflicts=True)
 
         if events:
             event_objs = []
@@ -61,10 +64,13 @@ def _persist_analysis_tx(
                         threshold=float(ev["threshold"]),
                         confirmed=bool(ev.get("confirmed", True)),
                         details=ev.get("details", {}),
+                        seq=ev.get("seq"),
                     )
                 )
             if event_objs:
-                DriftEvent.objects.bulk_create(event_objs)
+                DriftEvent.objects.bulk_create(
+                    event_objs, ignore_conflicts=True
+                )
 
         StreamSession.objects.filter(pk=session_id).update(
             status="finished",
@@ -95,7 +101,11 @@ class DriftAnalysisService:
             enabled_algorithms=list(self.algorithms),
         )
 
-    async def analyze(self, stream: list[float]) -> AnalysisResult:
+    async def analyze(
+        self,
+        stream: list[float],
+        timestamps: Optional[list[datetime]] = None,
+    ) -> AnalysisResult:
         snapshots: list[dict] = []
         events: list[dict] = []
 
@@ -106,12 +116,24 @@ class DriftAnalysisService:
             sig = self.pipeline.push(float(value))
 
             if sig.snapshot_due:
-                ts = base_time + timedelta(milliseconds=snapshot_idx * 10)
+                if (
+                    timestamps is not None
+                    and 0 <= sig.seq < len(timestamps)
+                ):
+                    ts = timestamps[sig.seq]
+                else:
+                    ts = base_time + timedelta(
+                        milliseconds=snapshot_idx * 10
+                    )
                 snapshot_idx += 1
 
                 snapshots.append({
+                    "seq": sig.seq,
                     "timestamp": ts,
-                    "adwin_value": float(sig.adwin_width) if sig.adwin_width is not None else None,
+                    "adwin_value": (
+                        float(sig.adwin_width)
+                        if sig.adwin_width is not None else None
+                    ),
                     "adwin_drift": sig.adwin_fired,
                     "ks_statistic": sig.ks_statistic,
                     "ks_pvalue": sig.ks_pvalue,
@@ -124,9 +146,16 @@ class DriftAnalysisService:
                 })
 
             if sig.events:
-                events.extend(sig.events)
+                for ev in sig.events:
+                    ev_copy = dict(ev)
+                    ev_copy["seq"] = sig.seq
+                    events.append(ev_copy)
 
-        event_codes = list({ev["detector_code"] for ev in events if ev.get("detector_code")})
+        event_codes = list({
+            ev["detector_code"]
+            for ev in events
+            if ev.get("detector_code")
+        })
         detector_id_map = await sync_to_async(
             _get_detector_id_map_sync, thread_sensitive=True
         )(event_codes)

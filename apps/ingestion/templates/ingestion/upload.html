@@ -5,16 +5,14 @@
 <div class="page-header">
   <div>
     <h1 class="page-title">Загрузка Excel</h1>
-    <p class="page-subtitle">Загрузите файл с историческими данными для анализа</p>
+    <p class="page-subtitle">Загрузите файл и выберите алгоритмы анализа</p>
   </div>
 </div>
 
 <div class="row g-4">
-  <!-- ЛЕВАЯ КОЛОНКА: Сама форма -->
   <div class="col-lg-7 col-xl-8">
-    <!-- Убрали h-100, чтобы карточка не растягивалась вниз -->
     <div class="form-card" style="max-width: none;">
-      <form method="post" enctype="multipart/form-data">
+      <form id="uploadForm" onsubmit="return false;">
         {% csrf_token %}
 
         <div class="mb-4">
@@ -23,48 +21,67 @@
             <i class="bi bi-cloud-arrow-up"></i>
             <h4>Перетащите файл сюда</h4>
             <p>или нажмите для выбора · <span class="dz-filename text-primary">не выбран</span></p>
-            <input type="file" name="file" accept=".xlsx,.xls" hidden>
+            <input type="file" name="file" id="fileInput" accept=".xlsx" hidden>
           </div>
         </div>
 
-        <div class="row g-4 mb-4">
-          <div class="col-md-6">
-            <label class="form-label">Имя сессии</label>
-            <input type="text" name="name" class="form-control" placeholder="Например, поток_sensor_A">
+        <div class="mb-4">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <label class="form-label mb-0">Алгоритмы анализа</label>
+            <button type="button" id="toggleAllAlgos"
+                    class="btn btn-link btn-sm text-decoration-none p-0">
+              Снять / выбрать все
+            </button>
           </div>
-          <div class="col-md-6">
-            <label class="form-label">Скорость воспроизведения</label>
-            <select name="speed" class="form-select">
-              <option value="1">1× (реальное время)</option>
-              <option value="5" selected>5×</option>
-              <option value="10">10×</option>
-              <option value="0">Максимум</option>
-            </select>
+          <div class="row g-2" id="algorithmsGroup">
+            {% for d in detectors_info %}
+              <div class="col-md-6">
+                <label class="border rounded-3 p-3 d-block h-100 algo-card">
+                  <div class="d-flex align-items-start gap-2">
+                    <input type="checkbox" name="algorithms" value="{{ d.code }}"
+                           class="form-check-input mt-1" checked>
+                    <div class="flex-grow-1">
+                      <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="badge-algo {{ d.code }}">{{ d.code }}</span>
+                        <span class="fw-semibold">{{ d.name }}</span>
+                      </div>
+                      <div class="text-muted small">{{ d.description }}</div>
+                    </div>
+                  </div>
+                </label>
+              </div>
+            {% empty %}
+              <div class="col-12">
+                <div class="alert alert-warning mb-0">
+                  Справочник алгоритмов пуст. Выполните
+                  <code>python manage.py seed_catalog</code>.
+                </div>
+              </div>
+            {% endfor %}
           </div>
         </div>
 
-        <!-- Уменьшили отступ mt-4 -->
         <div class="d-flex align-items-center gap-3 mt-4 pt-4 border-top">
-          <button type="submit" class="btn-primary-gradient" disabled title="Логика появится позже">
+          <button id="submitBtn" type="button" class="btn-primary-gradient">
             <i class="bi bi-rocket-takeoff me-1"></i> Запустить анализ
           </button>
           <a href="{% url 'dashboard:index' %}" class="btn-ghost">Отмена</a>
         </div>
+        <p class="text-muted small mt-3 mb-0" id="statusMsg"></p>
       </form>
     </div>
   </div>
 
-  <!-- ПРАВАЯ КОЛОНКА: Информация и пример (остается без изменений) -->
   <div class="col-lg-5 col-xl-4">
-    <!-- Блок с примером формата -->
     <div class="chart-card mb-4">
       <div class="chart-card-title">
         <h3>Требования к файлу</h3>
-        <span class="badge-algo ks">.xlsx / .xls</span>
+        <span class="badge-algo ks">.xlsx</span>
       </div>
-      <p class="small text-muted mb-3">Файл должен строго содержать две колонки. Лишние колонки будут проигнорированы.</p>
+      <p class="small text-muted mb-3">
+        Файл должен строго содержать две колонки. Лишние будут проигнорированы.
+      </p>
 
-      <!-- Мини-таблица с примером -->
       <div class="table-responsive border rounded-3">
         <table class="table table-sm table-hover mb-0" style="font-size: 0.8rem;">
           <thead class="table-light">
@@ -94,35 +111,157 @@
       </div>
       <div class="d-flex gap-2 mt-3 small text-muted">
         <i class="bi bi-info-circle text-primary"></i>
-        <span>Дата должна быть в формате <code>YYYY-MM-DD HH:MM:SS</code>, а значение — числом.</span>
+        <span>
+          Колонка <code>time</code> — дата/время или Unix epoch.
+          Колонка <code>value</code> — число.
+        </span>
       </div>
     </div>
 
-    <!-- Блок с шагами -->
     <div class="chart-card">
-      <div class="chart-card-title"><h3>Что произойдет?</h3></div>
+      <div class="chart-card-title"><h3>Что произойдёт?</h3></div>
       <div class="process-step d-flex gap-3 mb-3">
-        <div class="step-icon bg-primary text-white rounded-circle d-flex align-items-center justify-content-center" style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0;">1</div>
+        <div class="step-icon bg-primary text-white rounded-circle d-flex
+                    align-items-center justify-content-center"
+             style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0;">1</div>
         <div>
-          <div class="fw-semibold small">Валидация и чтение</div>
-          <div class="text-muted" style="font-size: 0.75rem;">Система проверит типы данных и наличие нужных колонок.</div>
+          <div class="fw-semibold small">Валидация и парсинг</div>
+          <div class="text-muted" style="font-size: 0.75rem;">
+            Проверяются колонки, типы и лимиты размера.
+          </div>
         </div>
       </div>
       <div class="process-step d-flex gap-3 mb-3">
-        <div class="step-icon bg-primary text-white rounded-circle d-flex align-items-center justify-content-center" style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0;">2</div>
+        <div class="step-icon bg-primary text-white rounded-circle d-flex
+                    align-items-center justify-content-center"
+             style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0;">2</div>
         <div>
-          <div class="fw-semibold small">Воспроизведение в Kafka</div>
-          <div class="text-muted" style="font-size: 0.75rem;">Каждая строка Excel отправится в поток как отдельное сообщение с заданной скоростью.</div>
+          <div class="fw-semibold small">Запуск анализа</div>
+          <div class="text-muted" style="font-size: 0.75rem;">
+            Прогоняются только выбранные алгоритмы детекции.
+          </div>
         </div>
       </div>
       <div class="process-step d-flex gap-3">
-        <div class="step-icon bg-primary text-white rounded-circle d-flex align-items-center justify-content-center" style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0;">3</div>
+        <div class="step-icon bg-primary text-white rounded-circle d-flex
+                    align-items-center justify-content-center"
+             style="width: 28px; height: 28px; font-size: 0.8rem; flex-shrink: 0;">3</div>
         <div>
-          <div class="fw-semibold small">Анализ дрейфа</div>
-          <div class="text-muted" style="font-size: 0.75rem;">Алгоритмы ADWIN, KS и KL в реальном времени оценят изменения.</div>
+          <div class="fw-semibold small">Результаты в БД</div>
+          <div class="text-muted" style="font-size: 0.75rem;">
+            Метрики и события сохраняются, дашборд открывается автоматически.
+          </div>
         </div>
       </div>
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function applyAlgoSelection() {
+    document.querySelectorAll('.algo-card').forEach(card => {
+      const cb = card.querySelector('input[type=checkbox]');
+      if (cb && cb.checked) {
+        card.style.borderColor = 'var(--primary)';
+        card.style.background = 'var(--primary-soft)';
+      } else {
+        card.style.borderColor = '';
+        card.style.background = '';
+      }
+    });
+  }
+
+  document.querySelectorAll('#algorithmsGroup input[type=checkbox]').forEach(cb => {
+    cb.addEventListener('change', applyAlgoSelection);
+  });
+  applyAlgoSelection();
+
+  document.getElementById('toggleAllAlgos').addEventListener('click', () => {
+    const cbs = document.querySelectorAll('#algorithmsGroup input[type=checkbox]');
+    const allChecked = Array.from(cbs).every(c => c.checked);
+    cbs.forEach(c => { c.checked = !allChecked; });
+    applyAlgoSelection();
+  });
+
+  function getCookie(name) {
+    const m = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+    return m ? decodeURIComponent(m[2]) : null;
+  }
+
+  document.getElementById('submitBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('submitBtn');
+    const msg = document.getElementById('statusMsg');
+    const form = document.getElementById('uploadForm');
+
+    const fileInput = document.getElementById('fileInput');
+    if (!fileInput.files || fileInput.files.length === 0) {
+      msg.textContent = 'Выберите файл Excel.';
+      return;
+    }
+
+    const algorithms = Array.from(
+      form.querySelectorAll('input[name=algorithms]:checked')
+    ).map(el => el.value);
+
+    if (algorithms.length === 0) {
+      msg.textContent = 'Выберите хотя бы один алгоритм анализа.';
+      return;
+    }
+
+    const tokenInput = form.querySelector('input[name=csrfmiddlewaretoken]');
+    const csrf = tokenInput ? tokenInput.value : getCookie('csrftoken');
+
+    const fd = new FormData();
+    fd.append('file', fileInput.files[0]);
+    algorithms.forEach(a => fd.append('algorithms', a));
+
+    btn.disabled = true;
+    msg.textContent = 'Загрузка и анализ файла...';
+
+    try {
+      const resp = await fetch("{% url 'ingestion:api_excel' %}", {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-CSRFToken': csrf,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: fd,
+      });
+
+      const text = await resp.text();
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (parseErr) {
+        data = null;
+      }
+
+      if (!resp.ok) {
+        if (data) {
+          msg.textContent = 'Ошибка ' + resp.status + ': ' +
+            (data.detail || JSON.stringify(data));
+        } else {
+          const snippet = text.replace(/\s+/g, ' ').slice(0, 200);
+          msg.textContent = 'Ошибка ' + resp.status + ': ' + snippet;
+        }
+        btn.disabled = false;
+        return;
+      }
+
+      if (!data || !data.session_id) {
+        msg.textContent = 'Некорректный ответ сервера: ' + text.slice(0, 200);
+        btn.disabled = false;
+        return;
+      }
+
+      window.location.href = `/sessions/${data.session_id}/dashboard/`;
+    } catch (e) {
+      msg.textContent = 'Ошибка сети: ' + e.message;
+      btn.disabled = false;
+    }
+  });
+</script>
 {% endblock %}

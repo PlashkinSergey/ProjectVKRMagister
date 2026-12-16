@@ -1,12 +1,12 @@
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
 
 from .catalog import Detector, MLTask
 
 
 class DataSource(models.Model):
-    """Источник поступления данных: файл, синтетика или Kafka-топик."""
-
     class SourceType(models.TextChoices):
         SYNTHETIC = "synthetic", "Синтетический"
         EXCEL = "excel", "Excel"
@@ -36,8 +36,6 @@ class DataSource(models.Model):
 
 
 class Dataset(models.Model):
-    """Логический набор данных: загруженный Excel, синтетика или эталон."""
-
     class DatasetType(models.TextChoices):
         EXCEL_UPLOAD = "excel_upload", "Загрузка Excel"
         SYNTHETIC = "synthetic", "Синтетика"
@@ -72,8 +70,6 @@ class Dataset(models.Model):
 
 
 class StreamSession(models.Model):
-    """Сессия анализа дрейфа: одна загрузка/запуск + эталон + параметры."""
-
     class Status(models.TextChoices):
         RUNNING = "running", "Выполняется"
         FINISHED = "finished", "Завершена"
@@ -129,13 +125,12 @@ class StreamSession(models.Model):
 
 
 class MetricSnapshot(models.Model):
-    """Срез метрик по сессии в момент времени (для графиков и истории)."""
-
     session = models.ForeignKey(
         StreamSession,
         on_delete=models.CASCADE,
         related_name="metrics",
     )
+    seq = models.PositiveIntegerField(null=True, blank=True)
     timestamp = models.DateTimeField(db_index=True)
 
     adwin_value = models.FloatField(null=True, blank=True)
@@ -150,7 +145,7 @@ class MetricSnapshot(models.Model):
     window_size = models.PositiveIntegerField(default=0)
     extra = models.JSONField(default=dict, blank=True)
 
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         ordering = ["timestamp"]
@@ -162,12 +157,15 @@ class MetricSnapshot(models.Model):
                 fields=["session", "timestamp"],
                 name="unique_session_timestamp",
             ),
+            models.UniqueConstraint(
+                fields=["session", "seq"],
+                condition=Q(seq__isnull=False),
+                name="unique_session_snapshot_seq",
+            ),
         ]
 
 
 class DriftEvent(models.Model):
-    """Зафиксированное событие дрейфа."""
-
     class DriftType(models.TextChoices):
         FEATURE = "feature", "Дрейф экземпляров признаков"
         CONCEPT = "concept", "Дрейф концепций"
@@ -182,13 +180,14 @@ class DriftEvent(models.Model):
         on_delete=models.PROTECT,
         related_name="events",
     )
+    seq = models.PositiveIntegerField(null=True, blank=True)
     drift_type = models.CharField(
         max_length=16,
         choices=DriftType.choices,
         default=DriftType.CONCEPT,
         db_index=True,
     )
-    detected_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    detected_at = models.DateTimeField(default=timezone.now, db_index=True)
     window_start = models.DateTimeField(null=True, blank=True)
     window_end = models.DateTimeField(null=True, blank=True)
     score = models.FloatField()
@@ -196,7 +195,7 @@ class DriftEvent(models.Model):
     confirmed = models.BooleanField(default=False, db_index=True)
     details = models.JSONField(default=dict, blank=True)
 
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         ordering = ["-detected_at"]
@@ -205,4 +204,11 @@ class DriftEvent(models.Model):
         indexes = [
             models.Index(fields=["session", "detected_at"]),
             models.Index(fields=["detector", "confirmed"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["session", "detector", "seq"],
+                condition=Q(seq__isnull=False),
+                name="unique_session_detector_event_seq",
+            ),
         ]

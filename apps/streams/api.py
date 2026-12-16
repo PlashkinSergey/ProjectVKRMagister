@@ -46,6 +46,7 @@ def _serialize_sessions(sessions):
 def _serialize_metrics(metrics):
     return MetricPointSerializer(
         [{
+            "seq": m.seq,
             "timestamp": m.timestamp,
             "adwin_value": m.adwin_value,
             "adwin_drift": m.adwin_drift,
@@ -67,6 +68,7 @@ def _serialize_events(events):
     return DriftEventSerializer(
         [{
             "id": e.id,
+            "seq": e.seq,
             "detected_at": e.detected_at,
             "algorithm": e.detector.code,
             "drift_type": e.drift_type,
@@ -148,7 +150,6 @@ async def session_detail(request, pk: int):
         await StreamSession.objects.filter(pk=pk).adelete()
         return HttpResponse(status=204)
 
-    # PATCH
     raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
     try:
         payload = json.loads(raw_body or b"{}")

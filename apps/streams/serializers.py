@@ -25,6 +25,7 @@ class SessionListItemSerializer(serializers.Serializer):
 
 
 class MetricPointSerializer(serializers.Serializer):
+    seq = serializers.IntegerField(allow_null=True)
     timestamp = serializers.DateTimeField()
     adwin_value = serializers.FloatField(allow_null=True)
     adwin_drift = serializers.BooleanField(allow_null=True)
@@ -40,6 +41,7 @@ class MetricPointSerializer(serializers.Serializer):
 
 class DriftEventSerializer(serializers.Serializer):
     id = serializers.IntegerField()
+    seq = serializers.IntegerField(allow_null=True)
     detected_at = serializers.DateTimeField()
     algorithm = serializers.CharField()
     drift_type = serializers.CharField()

@@ -131,3 +131,12 @@ REST_FRAMEWORK = {
     ],
     "UNAUTHENTICATED_USER": None,
 }
+
+KAFKA_CONFIG = {
+    "enable_kafka": env.bool("ENABLE_KAFKA", default=False),
+    "bootstrap_servers": env("KAFKA_BOOTSTRAP_SERVERS", default="localhost:9092"),
+    "topic_stream": env("KAFKA_TOPIC_STREAM", default="stream.raw"),
+    "consumer_group": env("KAFKA_CONSUMER_GROUP", default="drift-consumer-v1"),
+    "auto_offset_reset": env("KAFKA_AUTO_OFFSET_RESET", default="earliest"),
+    "poll_timeout": env.float("KAFKA_POLL_TIMEOUT", default=1.0),
+}

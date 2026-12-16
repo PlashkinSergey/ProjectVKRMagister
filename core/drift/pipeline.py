@@ -13,6 +13,7 @@ from .ks_test import detect_ks
 
 @dataclass
 class DriftSignal:
+    seq: int = 0
     adwin_fired: bool = False
     adwin_width: int = 0
     ks_statistic: Optional[float] = None
@@ -50,11 +51,9 @@ class DriftPipeline:
         self.buffer: deque[float] = deque(maxlen=cfg.current_window)
         self._n = 0
 
-        # Состояние эпизодов (чтобы не дублировать события на каждом срезе)
         self._ks_in_drift = False
         self._kl_in_drift = False
 
-        # Состояние консенсуса
         self._last_adwin_fire_n: Optional[int] = None
         self._adwin_last_event_n: Optional[int] = None
         self._consensus_armed = False
@@ -63,9 +62,8 @@ class DriftPipeline:
     def push(self, value: float) -> DriftSignal:
         self._n += 1
         self.buffer.append(float(value))
-        sig = DriftSignal()
+        sig = DriftSignal(seq=self._n - 1)
 
-        # --- 1. ADWIN (онлайн, на каждую точку) ---
         if self.adwin is not None:
             self.adwin.update(value)
             sig.adwin_width = self.adwin.width
@@ -100,7 +98,6 @@ class DriftPipeline:
                         })
                         self._adwin_last_event_n = self._n
 
-        # --- 2. Батчевые тесты (KS / KL) и Consensus ---
         if (len(self.buffer) == self.cfg.current_window
                 and self._n % self.cfg.snapshot_every == 0):
 
@@ -164,7 +161,6 @@ class DriftPipeline:
                     elif not kl_result.drift_detected:
                         self._kl_in_drift = False
 
-            # --- Consensus: ADWIN + (KS или KL) в окне верификации ---
             if "consensus" in self.enabled and self._consensus_armed:
                 if (self._consensus_pending_until_n is not None
                         and self._n <= self._consensus_pending_until_n):
