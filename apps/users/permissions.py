@@ -4,10 +4,19 @@
 def get_user_role(user) -> str:
     if not user or not getattr(user, "is_authenticated", False):
         return "anonymous"
+
+    # AuthUser из apps.users.decorators — роль хранится прямо в .role
+    direct = getattr(user, "role", None)
+    if isinstance(direct, str) and direct:
+        return direct
+
+    # Django User — роль в profile.role
     try:
         return user.profile.role or "viewer"
     except Exception:
-        return "admin" if getattr(user, "is_superuser", False) else "viewer"
+        pass
+
+    return "admin" if getattr(user, "is_superuser", False) else "viewer"
 
 
 def is_admin_user(user) -> bool:

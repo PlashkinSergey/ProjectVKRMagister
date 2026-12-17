@@ -21,6 +21,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "drf_spectacular",
     "rest_framework",
     "apps.users",
     "apps.streams",
@@ -113,6 +114,7 @@ DRIFT_CONFIG = {
 INGESTION_CONFIG = {
     "max_size_mb": env.int("UPLOAD_MAX_SIZE_MB", default=10),
     "max_rows": env.int("UPLOAD_MAX_ROWS", default=200000),
+    "max_concurrent_sessions": env.int("MAX_CONCURRENT_SESSIONS", default=5),
 }
 
 KAFKA_CONFIG = {
@@ -122,6 +124,7 @@ KAFKA_CONFIG = {
     "consumer_group": env("KAFKA_CONSUMER_GROUP", default="drift-consumer-v1"),
     "auto_offset_reset": env("KAFKA_AUTO_OFFSET_RESET", default="earliest"),
     "poll_timeout": env.float("KAFKA_POLL_TIMEOUT", default=1.0),
+    "flush_every": env.int("KAFKA_FLUSH_EVERY", default=500),
 }
 
 REST_FRAMEWORK = {
@@ -137,7 +140,20 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": [
         "rest_framework.parsers.JSONParser",
     ],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",  # <-- добавлено
     "UNAUTHENTICATED_USER": None,
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Детектор дрейфа — API",
+    "DESCRIPTION": (
+        "REST API системы детектирования концептуального дрейфа в потоковых данных. "
+        "Документация доступна только администраторам."
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+    "SORT_OPERATIONS": False,
 }
 
 # ===== Безопасность =====

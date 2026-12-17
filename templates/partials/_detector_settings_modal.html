@@ -1,0 +1,228 @@
+<div class="modal fade" id="detectorSettingsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content" style="border-radius: 18px; border: none; box-shadow: var(--shadow-lg);">
+      <div class="modal-header border-0 pb-0">
+        <div>
+          <h5 class="modal-title fw-bold mb-1">Настройки детекторов</h5>
+          <p class="text-muted small mb-0">Параметры применяются для новых сессий анализа</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+
+      <div class="modal-body">
+        <div class="row g-3" id="detectorSettingsContainer">
+          <div class="col-12 text-center text-muted py-4">
+            <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+            Загрузка настроек...
+          </div>
+        </div>
+        <div id="detectorSettingsMsg" class="small mt-3"></div>
+      </div>
+
+      <div class="modal-footer border-0">
+        <button type="button" class="btn-ghost" data-bs-dismiss="modal">Отмена</button>
+        <button type="button" class="btn-primary-gradient" id="detectorSettingsSaveBtn">
+          <i class="bi bi-check-lg me-1"></i> Сохранить
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const SETTINGS_URL = "{% url 'api_detector_settings' %}";
+  const PARAM_SPEC = {
+    adwin: [
+      { key: "delta", label: "Delta (ADWIN)", step: "0.001", min: 0,
+        hint: "Чувствительность: меньше значение — чувствительнее детектор" }
+    ],
+    ks: [
+      { key: "threshold", label: "Порог p-value", step: "0.01", min: 0, max: 1,
+        hint: "Дрейф фиксируется, если p-value < порога" }
+    ],
+    kl: [
+      { key: "threshold", label: "Порог KL", step: "0.01", min: 0,
+        hint: "Дрейф фиксируется, если KL > порога" },
+      { key: "bins", label: "Число бинов", step: "1", min: 2, max: 1000,
+        hint: "Разрешение гистограммы для KL-дивергенции" }
+    ],
+    consensus: [
+      { key: "lookback", label: "Окно подтверждения", step: "1", min: 1, max: 100000,
+        hint: "Сколько точек ждать подтверждения от KS или KL после ADWIN" }
+    ]
+  };
+
+  const modal = document.getElementById('detectorSettingsModal');
+  if (!modal) return;
+
+  const container = document.getElementById('detectorSettingsContainer');
+  const msgEl = document.getElementById('detectorSettingsMsg');
+  const saveBtn = document.getElementById('detectorSettingsSaveBtn');
+
+  function getCookie(name) {
+    const m = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+    return m ? decodeURIComponent(m[2]) : null;
+  }
+
+  function setMsg(text, kind) {
+    msgEl.textContent = text || '';
+    msgEl.style.color =
+      kind === 'error' ? '#ef4444' :
+      kind === 'success' ? '#10b981' : '';
+  }
+
+  function renderDetectors(detectors) {
+    container.innerHTML = '';
+    detectors.forEach(d => {
+      const spec = PARAM_SPEC[d.code];
+      if (!spec) return;
+      const params = d.params || {};
+      const col = document.createElement('div');
+      col.className = 'col-lg-6';
+      col.dataset.code = d.code;
+
+      const paramFields = spec.map(p => {
+        const val = params[p.key] !== undefined && params[p.key] !== null
+          ? params[p.key] : '';
+        return `
+          <div class="mb-3">
+            <label class="form-label small">${p.label}</label>
+            <input type="number" class="form-control form-control-sm" data-param="${p.key}"
+                   value="${val}" step="${p.step || '1'}"
+                   ${p.min !== undefined ? `min="${p.min}"` : ''}
+                   ${p.max !== undefined ? `max="${p.max}"` : ''}>
+            <div class="text-muted" style="font-size: 0.72rem;">${p.hint || ''}</div>
+          </div>
+        `;
+      }).join('');
+
+      col.innerHTML = `
+        <div class="border rounded-3 p-3 h-100">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <span class="badge-algo ${d.code}">${d.code}</span>
+            <span class="fw-semibold">${d.name}</span>
+            <span class="text-muted small ms-auto">${d.kind}</span>
+          </div>
+          <p class="small text-muted mb-3">${d.description || ''}</p>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" data-active
+                   id="active_${d.code}" ${d.is_active ? 'checked' : ''}>
+            <label class="form-check-label small" for="active_${d.code}">Активен</label>
+          </div>
+          ${paramFields}
+          <div class="mb-0">
+            <label class="form-label small">Порог по умолчанию</label>
+            <input type="number" class="form-control form-control-sm" data-default-threshold
+                   value="${d.default_threshold != null ? d.default_threshold : ''}"
+                   step="0.001" min="0">
+            <div class="text-muted" style="font-size: 0.72rem;">Справочное значение для отображения</div>
+          </div>
+        </div>
+      `;
+      container.appendChild(col);
+    });
+  }
+
+  async function loadSettings() {
+    container.innerHTML = `
+      <div class="col-12 text-center text-muted py-4">
+        <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+        Загрузка настроек...
+      </div>
+    `;
+    setMsg('');
+
+    try {
+      const resp = await fetch(SETTINGS_URL, {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setMsg('Ошибка загрузки: ' + (data.detail || resp.status), 'error');
+        return;
+      }
+      renderDetectors(data.results || []);
+    } catch (e) {
+      setMsg('Ошибка сети: ' + e.message, 'error');
+    }
+  }
+
+  function collectPayload() {
+    const detectors = [];
+    container.querySelectorAll('[data-code]').forEach(col => {
+      const code = col.dataset.code;
+      const params = {};
+      col.querySelectorAll('[data-param]').forEach(inp => {
+        const v = inp.value.trim();
+        if (v !== '') {
+          const num = Number(v);
+          if (!Number.isNaN(num)) {
+            params[inp.dataset.param] = num;
+          }
+        }
+      });
+      const dtInp = col.querySelector('[data-default-threshold]');
+      const dtVal = dtInp.value.trim();
+      const activeInp = col.querySelector('[data-active]');
+
+      detectors.push({
+        code,
+        params,
+        default_threshold: dtVal !== '' ? Number(dtVal) : null,
+        is_active: activeInp.checked,
+      });
+    });
+    return { detectors };
+  }
+
+  async function saveSettings() {
+    const payload = collectPayload();
+    if (payload.detectors.length === 0) {
+      setMsg('Нет данных для сохранения', 'error');
+      return;
+    }
+    if (!payload.detectors.some(d => d.is_active)) {
+      setMsg('Хотя бы один детектор должен быть активен', 'error');
+      return;
+    }
+
+    saveBtn.disabled = true;
+    setMsg('Сохранение...');
+
+    try {
+      const resp = await fetch(SETTINGS_URL, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCookie('csrftoken'),
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(payload),
+      });
+      const text = await resp.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : {}; } catch {}
+
+      if (!resp.ok) {
+        const err = (data && (data.detail || JSON.stringify(data))) || text.slice(0, 200);
+        setMsg('Ошибка ' + resp.status + ': ' + err, 'error');
+        saveBtn.disabled = false;
+        return;
+      }
+      setMsg('Настройки сохранены. Изменения применятся для новых сессий.', 'success');
+      saveBtn.disabled = false;
+    } catch (e) {
+      setMsg('Ошибка сети: ' + e.message, 'error');
+      saveBtn.disabled = false;
+    }
+  }
+
+  modal.addEventListener('show.bs.modal', () => {
+    loadSettings();
+  });
+  saveBtn.addEventListener('click', saveSettings);
+})();
+</script>

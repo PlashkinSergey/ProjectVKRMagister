@@ -2,10 +2,13 @@ import json
 import re
 
 from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.db import transaction
 from django.http import HttpResponse, JsonResponse
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 
 from apps.streams.deps import container
-from apps.streams.models import StreamSession
+from apps.streams.models import Detector, StreamSession
 from apps.users.decorators import get_auth_user_sync
 from apps.users.permissions import is_analyst_user
 from .serializers import (
@@ -17,6 +20,13 @@ from .serializers import (
 
 MAX_PK = 2**63 - 1
 SCENARIO_RE = re.compile(r"^[a-zA-Z0-9_\-]{1,64}$")
+
+VALID_PARAM_SPEC = {
+    "adwin": {"delta": ("float", 0, None)},
+    "ks": {"threshold": ("float", 0, 1)},
+    "kl": {"threshold": ("float", 0, None), "bins": ("int", 2, 1000)},
+    "consensus": {"lookback": ("int", 1, 100000)},
+}
 
 
 def _valid_pk(pk: int) -> bool:
@@ -48,6 +58,7 @@ def _serialize_sessions(sessions):
                     "description": d.description,
                     "default_threshold": d.default_threshold,
                     "params": d.params,
+                    "is_active": d.is_active,
                 }
                 for d in s.detectors.all()
             ],
@@ -104,6 +115,7 @@ def _serialize_detectors(detectors):
             "description": d.description,
             "default_threshold": d.default_threshold,
             "params": d.params,
+            "is_active": d.is_active,
         } for d in detectors],
         many=True,
     ).data
@@ -117,6 +129,92 @@ async def _require_user(request):
     return await sync_to_async(get_auth_user_sync, thread_sensitive=True)(request)
 
 
+def _apply_detector_settings(payload_list):
+    if not isinstance(payload_list, list):
+        raise ValueError("Field 'detectors' must be a list")
+
+    updated: list[str] = []
+    with transaction.atomic():
+        for item in payload_list:
+            if not isinstance(item, dict):
+                raise ValueError("Each detector item must be an object")
+
+            code = item.get("code")
+            if not isinstance(code, str) or not code:
+                raise ValueError("Detector 'code' must be a non-empty string")
+
+            try:
+                detector = Detector.objects.get(code=code)
+            except Detector.DoesNotExist:
+                continue
+
+            spec = VALID_PARAM_SPEC.get(code)
+            if spec is None:
+                continue
+
+            if "params" not in item:
+                new_params = dict(detector.params or {})
+            else:
+                params_raw = item["params"]
+                if not isinstance(params_raw, dict):
+                    raise ValueError("Field 'params' must be an object")
+                new_params = {}
+                for k, v in params_raw.items():
+                    if k not in spec:
+                        continue
+                    kind, lo, hi = spec[k]
+                    try:
+                        fv = float(v)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(f"Invalid value for param '{k}'") from exc
+                    if kind == "int":
+                        if not fv.is_integer():
+                            raise ValueError(f"Param '{k}' must be an integer")
+                        fv = int(fv)
+                    if lo is not None and fv < lo:
+                        raise ValueError(f"Param '{k}' < {lo}")
+                    if hi is not None and fv > hi:
+                        raise ValueError(f"Param '{k}' > {hi}")
+                    new_params[k] = fv
+
+            if "default_threshold" not in item:
+                dt = detector.default_threshold
+            else:
+                raw_dt = item["default_threshold"]
+                if raw_dt is None:
+                    dt = None
+                else:
+                    try:
+                        dt = float(raw_dt)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError("Invalid default_threshold") from exc
+                    if dt < 0:
+                        raise ValueError("default_threshold must be >= 0")
+
+            if "is_active" not in item:
+                ia = detector.is_active
+            else:
+                if not isinstance(item["is_active"], bool):
+                    raise ValueError("Field 'is_active' must be boolean")
+                ia = item["is_active"]
+
+            detector.params = new_params
+            detector.default_threshold = dt
+            detector.is_active = ia
+            detector.save(
+                update_fields=["params", "default_threshold", "is_active", "updated_at"]
+            )
+            updated.append(code)
+
+    return updated
+
+
+@extend_schema(
+    summary="Список сессий анализа",
+    description="Возвращает сессии, доступные текущему пользователю.",
+    tags=["Sessions"],
+    responses={200: OpenApiTypes.OBJECT},
+)
 async def sessions_list(request):
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
@@ -132,6 +230,16 @@ async def sessions_list(request):
     return JsonResponse({"results": data})
 
 
+@extend_schema(
+    summary="Детали сессии (GET / PATCH / DELETE)",
+    description="Получить, обновить (scenario / status) или удалить сессию.",
+    tags=["Sessions"],
+    parameters=[
+        OpenApiParameter("pk", OpenApiTypes.INT, OpenApiParameter.PATH,
+                         description="ID сессии"),
+    ],
+    responses={200: OpenApiTypes.OBJECT},
+)
 async def session_detail(request, pk: int):
     if request.method not in ("GET", "PATCH", "DELETE"):
         return JsonResponse({"detail": "Method not allowed"}, status=405)
@@ -199,6 +307,15 @@ async def session_detail(request, pk: int):
     return JsonResponse({"updated": updates})
 
 
+@extend_schema(
+    summary="Метрики сессии",
+    description="Временной ряд метрик (ADWIN / KS / KL / mean / std) по сессии.",
+    tags=["Metrics"],
+    parameters=[
+        OpenApiParameter("pk", OpenApiTypes.INT, OpenApiParameter.PATH),
+    ],
+    responses={200: OpenApiTypes.OBJECT},
+)
 async def session_metrics(request, pk: int):
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
@@ -222,6 +339,11 @@ async def session_metrics(request, pk: int):
     return JsonResponse({"results": data})
 
 
+@extend_schema(
+    summary="Справочник активных детекторов",
+    tags=["Detectors"],
+    responses={200: OpenApiTypes.OBJECT},
+)
 async def detectors_catalog(request):
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
@@ -235,3 +357,71 @@ async def detectors_catalog(request):
 
     data = await _serialize_detectors(detectors)
     return JsonResponse({"results": data})
+
+
+@extend_schema(
+    summary="Настройки детекторов (GET / POST)",
+    description=(
+        "GET — все детекторы + env-дефолты. "
+        "POST — обновить params / default_threshold / is_active в транзакции."
+    ),
+    tags=["Detectors"],
+    request=OpenApiTypes.OBJECT,
+    responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+)
+async def detector_settings(request):
+    if request.method not in ("GET", "POST"):
+        return JsonResponse({"detail": "Method not allowed"}, status=405)
+
+    user = await _require_user(request)
+    if not user:
+        return JsonResponse({"detail": "Unauthorized"}, status=401)
+
+    if request.method == "GET":
+        async with container.uow() as uow:
+            detectors = await uow.detectors.alist_all()
+        data = await _serialize_detectors(detectors)
+        return JsonResponse({
+            "results": data,
+            "env_defaults": {
+                "adwin_delta": settings.DRIFT_CONFIG["adwin_delta"],
+                "ks_threshold": settings.DRIFT_CONFIG["ks_threshold"],
+                "kl_threshold": settings.DRIFT_CONFIG["kl_threshold"],
+                "kl_bins": settings.DRIFT_CONFIG["kl_bins"],
+                "consensus_lookback": settings.DRIFT_CONFIG["consensus_lookback"],
+            },
+        })
+
+    if not is_analyst_user(user):
+        return JsonResponse(
+            {"detail": "Forbidden: требуется роль analyst или admin"},
+            status=403,
+        )
+
+    if not _check_json_content_type(request):
+        return JsonResponse(
+            {"detail": "Unsupported Media Type: ожидается application/json"},
+            status=415,
+        )
+
+    raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
+    try:
+        payload = json.loads(raw_body or b"{}")
+    except ValueError:
+        return JsonResponse({"detail": "Invalid JSON"}, status=400)
+
+    if not isinstance(payload, dict):
+        return JsonResponse({"detail": "JSON payload must be an object"}, status=400)
+
+    detectors_payload = payload.get("detectors")
+    if not isinstance(detectors_payload, list):
+        return JsonResponse({"detail": "Field 'detectors' must be a list"}, status=400)
+
+    try:
+        updated = await sync_to_async(
+            _apply_detector_settings, thread_sensitive=True
+        )(detectors_payload)
+    except ValueError as exc:
+        return JsonResponse({"detail": str(exc)}, status=400)
+
+    return JsonResponse({"updated": updated}, status=200)

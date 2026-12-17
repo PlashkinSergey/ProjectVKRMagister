@@ -204,6 +204,7 @@ class DriftEvent(models.Model):
         indexes = [
             models.Index(fields=["session", "detected_at"]),
             models.Index(fields=["detector", "confirmed"]),
+            models.Index(fields=["-detected_at"]),  # НОВЫЙ
         ]
         constraints = [
             models.UniqueConstraint(

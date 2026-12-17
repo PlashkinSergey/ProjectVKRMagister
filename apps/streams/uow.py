@@ -1,23 +1,26 @@
-"""Асинхронный Unit of Work с транзакцией и репозиториями."""
+"""Unit of Work: группировка репозиториев без открытия общей транзакции.
+
+ВАЖНО: `async with uow` НЕ открывает transaction.atomic.
+
+Транзакции должны быть внутри sync_to_async-функций, которые выполняют запись
+(см. _persist_analysis_tx, _create_session_tx, _create_excel_session_tx,
+_apply_detector_settings, StreamProcessor._finalize).
+
+Причина: Django 4.2 не поддерживает async transaction.atomic. Открытие
+транзакции в sync-потоке и последующие await-вызовы могут привести к тому,
+что транзакция «перемешается» с другими задачами на этом же потоке
+(thread_sensitive=True).
+
+Для явных случаев есть `await uow.run(sync_fn, *args)` — открывает atomic
+внутри одного sync-вызова.
+"""
 from asgiref.sync import sync_to_async
 from django.db import transaction
 
 
 class AsyncUnitOfWork:
-    """
-    Открывает `transaction.atomic` в sync-потоке (thread_sensitive=True)
-    и предоставляет репозитории. Все async ORM-вызовы внутри блока
-    выполняются в том же потоке (Django async ORM использует
-    thread_sensitive=True), поэтому транзакция сохраняется.
-
-    Важно: не делайте долгих `await` внутри блока UoW — иначе поток
-    может быть переиспользован другой корутиной, и транзакция
-    «перемешается». Для длинных операций используйте `uow.run(...)`.
-    """
-
     def __init__(self, using: str = "default"):
         self.using = using
-        self._atomic = None
         self._init_repositories()
 
     def _init_repositories(self) -> None:
@@ -47,22 +50,17 @@ class AsyncUnitOfWork:
         self.events = DriftEventRepository(self)
 
     async def __aenter__(self) -> "AsyncUnitOfWork":
-        await sync_to_async(self._enter, thread_sensitive=True)()
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:
-        await sync_to_async(self._exit, thread_sensitive=True)(exc_type, exc, tb)
-
-    def _enter(self) -> None:
-        self._atomic = transaction.atomic(using=self.using)
-        self._atomic.__enter__()
-
-    def _exit(self, exc_type, exc, tb) -> None:
-        self._atomic.__exit__(exc_type, exc, tb)
-        self._atomic = None
+        return None
 
     async def run(self, func, *args, **kwargs):
-        """Выполнить sync-функцию целиком внутри транзакции (безопасно для длинных операций)."""
+        """Выполнить sync-функцию целиком внутри transaction.atomic.
+
+        Использовать, когда нужна явная транзакция вокруг нескольких операций.
+        Все await-вызовы должны происходить ДО или ПОСЛЕ, не внутри.
+        """
         def _wrap():
             with transaction.atomic(using=self.using):
                 return func(*args, **kwargs)

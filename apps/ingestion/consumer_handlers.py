@@ -8,6 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.streams.models import Detector, DriftEvent, MetricSnapshot, StreamSession
+from apps.streams.services import build_drift_config
 from core.drift.config import DriftConfig
 from core.drift.pipeline import DriftPipeline
 
@@ -21,12 +22,14 @@ class SessionState:
     base_time: datetime
     snapshots: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
+    flushed_snapshots: int = 0
 
 
 class StreamProcessor:
     def __init__(self):
         self.states: dict[int, SessionState] = {}
         self.cfg = DriftConfig.from_dict(settings.DRIFT_CONFIG)
+        self.flush_every = settings.KAFKA_CONFIG.get("flush_every", 500)
 
     def _load_session_state(self, session_id: int) -> Optional[SessionState]:
         try:
@@ -37,9 +40,7 @@ class StreamProcessor:
                 .get(pk=session_id, status="running")
             )
         except StreamSession.DoesNotExist:
-            logger.warning(
-                "Session %s not found or not running", session_id
-            )
+            logger.warning("Session %s not found or not running", session_id)
             return None
 
         reference = session.reference_stats.get("reference", [])
@@ -54,9 +55,15 @@ class StreamProcessor:
             else ["adwin", "ks", "kl", "consensus"]
         )
 
+        cfg = (
+            build_drift_config(detectors, self.cfg)
+            if detectors
+            else self.cfg
+        )
+
         pipeline = DriftPipeline(
             reference=reference,
-            cfg=self.cfg,
+            cfg=cfg,
             enabled_algorithms=enabled,
         )
         return SessionState(
@@ -73,6 +80,18 @@ class StreamProcessor:
             "Session #%s marked as failed (%s); rows updated: %s",
             session_id, reason, updated,
         )
+
+    def _flush_snapshots(self, state: SessionState) -> None:
+        if not state.snapshots:
+            return
+        with transaction.atomic():
+            objs = [
+                MetricSnapshot(session_id=state.session_id, **row)
+                for row in state.snapshots
+            ]
+            MetricSnapshot.objects.bulk_create(objs, ignore_conflicts=True)
+        state.flushed_snapshots += len(state.snapshots)
+        state.snapshots.clear()
 
     def handle(self, payload: dict) -> bool:
         session_id = payload.get("session_id")
@@ -128,6 +147,9 @@ class StreamProcessor:
                 "window_size": sig.window_size,
             })
 
+            if len(state.snapshots) >= self.flush_every:
+                self._flush_snapshots(state)
+
         if sig.events:
             for ev in sig.events:
                 ev_copy = dict(ev)
@@ -170,9 +192,7 @@ class StreamProcessor:
                         MetricSnapshot(session_id=state.session_id, **row)
                         for row in state.snapshots
                     ]
-                    MetricSnapshot.objects.bulk_create(
-                        objs, ignore_conflicts=True
-                    )
+                    MetricSnapshot.objects.bulk_create(objs, ignore_conflicts=True)
 
                 if state.events:
                     event_objs = []
@@ -205,8 +225,8 @@ class StreamProcessor:
             self.states.pop(state.session_id, None)
 
         logger.info(
-            "Session #%s finalized: %d snapshots, %d events",
+            "Session #%s finalized: %d snapshots total, %d events",
             state.session_id,
-            len(state.snapshots),
+            state.flushed_snapshots + len(state.snapshots),
             len(state.events),
         )

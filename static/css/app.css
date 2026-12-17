@@ -251,6 +251,7 @@ html, body { height: 100%; }
   font-size: 1.05rem;
   transition: all var(--transition);
   cursor: pointer;
+  text-decoration: none;
 }
 .toolbar-icon-btn:hover {
   background: var(--primary-soft);

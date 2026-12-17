@@ -27,6 +27,11 @@ class DetectorRepository(BaseRepository):
             d async for d in Detector.objects.filter(is_active=True).order_by("kind", "name")
         ]
 
+    async def alist_all(self) -> list[Detector]:
+        return [
+            d async for d in Detector.objects.all().order_by("kind", "name")
+        ]
+
     async def alist_active_ids(self) -> list[int]:
         return [
             i async for i in Detector.objects.filter(is_active=True)

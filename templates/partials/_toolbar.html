@@ -10,17 +10,22 @@
   </div>
 
   <div class="toolbar-actions">
-    <div class="toolbar-search">
+    <form class="toolbar-search" method="get" action="{% url 'dashboard:sessions' %}">
       <i class="bi bi-search"></i>
-      <input type="text" placeholder="Поиск сессии..." aria-label="Поиск">
-    </div>
+      <input type="search" name="q" value="{{ request.GET.q|default:'' }}"
+             placeholder="Поиск: abrupt, #5, algo:ks, drift:yes..."
+             title="Операторы: #ID, id:5, id:10-20, scenario:X, status:finished, type:synthetic, algo:ks, drift:yes|no, events:>5, points:>1000, after:YYYY-MM-DD, before:YYYY-MM-DD, date:YYYY-MM-DD, user:admin, sort:events"
+             aria-label="Поиск сессии"
+             maxlength="200" autocomplete="off">
+    </form>
 
-    <button class="toolbar-icon-btn" title="Уведомления">
+    <button type="button" class="toolbar-icon-btn" title="Уведомления">
       <i class="bi bi-bell"></i>
       <span class="dot"></span>
     </button>
 
-    <button class="toolbar-icon-btn" title="Настройки">
+    <button type="button" class="toolbar-icon-btn" title="Настройки детекторов"
+            data-bs-toggle="modal" data-bs-target="#detectorSettingsModal">
       <i class="bi bi-gear"></i>
     </button>
   </div>

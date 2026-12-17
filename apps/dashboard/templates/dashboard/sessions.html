@@ -13,6 +13,53 @@
   </button>
 </div>
 
+{# ----- Активные фильтры и чипы быстрых запросов ----- #}
+<div class="mb-3">
+  {% if search_query %}
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <span class="text-muted small">
+        <i class="bi bi-funnel"></i> Поиск:
+      </span>
+      {% if applied_filters %}
+        {% for f in applied_filters %}
+          <span class="badge-algo consensus" style="text-transform: none;">{{ f }}</span>
+        {% endfor %}
+      {% else %}
+        <span class="badge-status pending"><i class="bi bi-question"></i> не распознано</span>
+      {% endif %}
+
+      {% if sort_label %}
+        <span class="badge-status confirmed">
+          <i class="bi bi-sort-down"></i> sort:{{ sort_label }}
+        </span>
+      {% endif %}
+
+      {% if unrecognized_tokens %}
+        <span class="text-danger small ms-2">
+          Не распознано: {{ unrecognized_tokens|join:", " }}
+        </span>
+      {% endif %}
+
+      <a href="{% url 'dashboard:sessions' %}" class="btn btn-sm btn-ghost ms-auto">
+        <i class="bi bi-x-lg"></i> Сбросить
+      </a>
+    </div>
+  {% endif %}
+
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    <span class="text-muted small">Быстрый поиск:</span>
+    <a href="?q=drift:yes" class="badge-algo ks text-decoration-none" style="text-transform: none;">drift:yes</a>
+    <a href="?q=drift:no" class="badge-algo adwin text-decoration-none" style="text-transform: none;">drift:no</a>
+    <a href="?q=status:finished" class="badge-algo consensus text-decoration-none" style="text-transform: none;">status:finished</a>
+    <a href="?q=status:running" class="badge-algo kl text-decoration-none" style="text-transform: none;">status:running</a>
+    <a href="?q=type:synthetic" class="badge-algo consensus text-decoration-none" style="text-transform: none;">type:synthetic</a>
+    <a href="?q=type:excel" class="badge-algo ks text-decoration-none" style="text-transform: none;">type:excel</a>
+    <a href="?q=events:>5" class="badge-algo kl text-decoration-none" style="text-transform: none;">events:&gt;5</a>
+    <a href="?q=date:{{ now|date:'Y-m-d' }}" class="badge-algo adwin text-decoration-none" style="text-transform: none;">today</a>
+    <a href="?q=sort:-events" class="badge-algo consensus text-decoration-none" style="text-transform: none;">sort:-events</a>
+  </div>
+</div>
+
 <div class="card-surface">
   <div class="p-4 border-bottom d-flex flex-wrap gap-3 align-items-center bg-light bg-opacity-50">
     <div class="fw-semibold text-muted me-2"><i class="bi bi-funnel"></i> Фильтр:</div>
@@ -94,6 +141,16 @@
               <a href="{% url 'dashboard:session' s.id %}" class="btn btn-sm btn-ghost">
                 Детали <i class="bi bi-chevron-right"></i>
               </a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="8">
+              {% if search_query %}
+                {% include "partials/_empty_state.html" with title="Ничего не найдено" subtitle="Попробуйте изменить запрос или сбросить фильтр." %}
+              {% else %}
+                {% include "partials/_empty_state.html" with title="Сессий пока нет" subtitle="Нажмите «Новая сессия», чтобы запустить первую." %}
+              {% endif %}
             </td>
           </tr>
         {% endfor %}

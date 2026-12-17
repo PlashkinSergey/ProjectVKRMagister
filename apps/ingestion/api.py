@@ -3,6 +3,7 @@ import logging
 
 from asgiref.sync import sync_to_async
 from django.http import JsonResponse
+from drf_spectacular.utils import OpenApiTypes, extend_schema
 
 from apps.ingestion.services import (
     ExcelSessionService,
@@ -44,6 +45,16 @@ def _check_json_content_type(request) -> bool:
     return (request.content_type or "").lower().split(";")[0].strip() == "application/json"
 
 
+@extend_schema(
+    summary="Создать синтетическую сессию",
+    description=(
+        "Генерирует поток с заданным сценарием дрейфа и запускает анализ "
+        "выбранными алгоритмами. Возвращает ID созданной сессии."
+    ),
+    tags=["Ingestion"],
+    request=OpenApiTypes.OBJECT,
+    responses={201: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+)
 async def synthetic_create(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
@@ -100,6 +111,16 @@ async def synthetic_create(request):
     return JsonResponse({"session_id": session_id}, status=201)
 
 
+@extend_schema(
+    summary="Загрузить Excel и запустить анализ",
+    description=(
+        "Принимает multipart: file (.xlsx с колонками time и value) и "
+        "algorithms[] (несколько значений). Возвращает ID сессии."
+    ),
+    tags=["Ingestion"],
+    request={"multipart/form-data": OpenApiTypes.OBJECT},
+    responses={201: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+)
 async def excel_create(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)

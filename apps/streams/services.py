@@ -1,5 +1,5 @@
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -21,6 +21,48 @@ logger = logging.getLogger(__name__)
 class AnalysisResult:
     snapshots_count: int
     events_count: int
+
+
+def build_drift_config(detectors, base_cfg: DriftConfig) -> DriftConfig:
+    """Строит DriftConfig, накатывая параметры детекторов из БД поверх env-дефолтов."""
+    overrides = {}
+    for d in detectors or []:
+        params = d.params or {}
+        code = d.code
+
+        if code == "adwin":
+            if "delta" in params:
+                try:
+                    overrides["adwin_delta"] = float(params["delta"])
+                except (TypeError, ValueError):
+                    pass
+        elif code == "ks":
+            if "threshold" in params:
+                try:
+                    overrides["ks_threshold"] = float(params["threshold"])
+                except (TypeError, ValueError):
+                    pass
+        elif code == "kl":
+            if "threshold" in params:
+                try:
+                    overrides["kl_threshold"] = float(params["threshold"])
+                except (TypeError, ValueError):
+                    pass
+            if "bins" in params:
+                try:
+                    overrides["kl_bins"] = int(params["bins"])
+                except (TypeError, ValueError):
+                    pass
+        elif code == "consensus":
+            if "lookback" in params:
+                try:
+                    overrides["consensus_lookback"] = int(params["lookback"])
+                except (TypeError, ValueError):
+                    pass
+
+    if not overrides:
+        return base_cfg
+    return replace(base_cfg, **overrides)
 
 
 def _get_detector_id_map_sync(codes: list[str]) -> dict[str, int]:
@@ -86,12 +128,16 @@ class DriftAnalysisService:
         session_id: int,
         reference: list[float],
         algorithms: Optional[list[str]] = None,
+        detectors=None,
         uow_factory=None,
         cfg: Optional[DriftConfig] = None,
     ):
         self.session_id = session_id
         self.uow_factory = uow_factory or container.uow
-        self.cfg = cfg or DriftConfig.from_dict(settings.DRIFT_CONFIG)
+
+        base_cfg = cfg or DriftConfig.from_dict(settings.DRIFT_CONFIG)
+        self.cfg = build_drift_config(detectors, base_cfg) if detectors else base_cfg
+
         self.algorithms = (
             set(algorithms)
             if algorithms
@@ -123,7 +169,6 @@ class DriftAnalysisService:
 
             if sig.snapshot_due:
                 ts = ts_for_seq(sig.seq)
-
                 snapshots.append({
                     "seq": sig.seq,
                     "timestamp": ts,

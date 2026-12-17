@@ -176,6 +176,7 @@ class SyntheticSessionService:
                 session_id=session_id,
                 reference=reference,
                 algorithms=detector_codes,
+                detectors=selected_detectors,
                 uow_factory=self.uow_factory,
             )
             try:
@@ -228,7 +229,15 @@ class ExcelSessionService:
         stream = values[ref_window:]
         stream_timestamps = timestamps[ref_window:]
 
+        max_concurrent = settings.INGESTION_CONFIG.get("max_concurrent_sessions", 5)
+
         async with self.uow_factory() as uow:
+            running = await uow.sessions.acount_running_own(self.user)
+            if running >= max_concurrent:
+                raise ValueError(
+                    f"Уже выполняется {running} сессий (лимит {max_concurrent}). "
+                    f"Дождитесь завершения или остановите лишние."
+                )
             if algorithms:
                 selected_detectors = await uow.detectors.alist_by_codes(algorithms)
             else:
@@ -255,6 +264,7 @@ class ExcelSessionService:
             session_id=session_id,
             reference=reference,
             algorithms=detector_codes,
+            detectors=selected_detectors,
             uow_factory=self.uow_factory,
         )
         try:

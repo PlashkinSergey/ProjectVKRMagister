@@ -1,7 +1,7 @@
 from typing import Optional
 
 from asgiref.sync import sync_to_async
-from django.db.models import Avg, Count, Q
+from django.db.models import Avg, Count, F, Q
 from django.utils import timezone
 
 from apps.streams.models import (
@@ -11,6 +11,7 @@ from apps.streams.models import (
     MetricSnapshot,
     StreamSession,
 )
+from apps.streams.search import parse_search_query
 from .base import BaseRepository
 
 
@@ -73,12 +74,48 @@ class StreamSessionRepository(BaseRepository):
         except StreamSession.DoesNotExist:
             return None
 
-    async def alist_for_user(self, user, limit: int = 50) -> list[StreamSession]:
+    async def acount_running_own(self, user) -> int:
+        """Сколько сессий пользователь запустил и они ещё в статусе running."""
+        uid = _user_id(user)
+        if uid is None:
+            return 0
+        return await StreamSession.objects.filter(
+            created_by_id=uid, status="running"
+        ).acount()
+
+    async def alist_for_user(
+        self,
+        user,
+        limit: int = 50,
+        q: Optional[str] = None,
+    ) -> list[StreamSession]:
         qs = (
             _user_sessions_qs(user)
             .annotate(events_count=Count("events", distinct=True))
-            .order_by("-started_at")[:limit]
         )
+        sort_expr = "-started_at"
+
+        if q:
+            parsed = parse_search_query(q)
+            if parsed.query:
+                qs = qs.filter(parsed.query).distinct()
+
+            if parsed.sort == "started_at":
+                sort_expr = "started_at"
+            elif parsed.sort == "-started_at":
+                sort_expr = "-started_at"
+            elif parsed.sort == "events":
+                sort_expr = "events_count"
+            elif parsed.sort == "-events":
+                sort_expr = "-events_count"
+            elif parsed.sort == "points":
+                qs = qs.annotate(_sort_points=F("dataset__size_rows"))
+                sort_expr = "_sort_points"
+            elif parsed.sort == "-points":
+                qs = qs.annotate(_sort_points=F("dataset__size_rows"))
+                sort_expr = "-_sort_points"
+
+        qs = qs.order_by(sort_expr)[:limit]
         return [s async for s in qs]
 
     async def acount_for_user(self, user) -> int:

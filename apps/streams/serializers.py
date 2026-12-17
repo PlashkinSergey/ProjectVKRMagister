@@ -10,6 +10,7 @@ class DetectorSerializer(serializers.Serializer):
     description = serializers.CharField()
     default_threshold = serializers.FloatField(allow_null=True)
     params = serializers.JSONField()
+    is_active = serializers.BooleanField()
 
 
 class SessionListItemSerializer(serializers.Serializer):
