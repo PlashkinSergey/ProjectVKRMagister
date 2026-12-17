@@ -7,9 +7,10 @@
     <h1 class="page-title">Общая статистика</h1>
     <p class="page-subtitle">Метрики и последние сессии анализа из базы данных</p>
   </div>
-  <a href="{% url 'ingestion:synthetic' %}" class="btn-primary-gradient">
+  <button type="button" class="btn-primary-gradient"
+          data-bs-toggle="modal" data-bs-target="#newSessionModal">
     <i class="bi bi-plus-lg me-1"></i> Новая сессия
-  </a>
+  </button>
 </div>
 
 <div class="stats-grid stagger mb-4">
@@ -77,9 +78,10 @@
       <div class="card-surface">
         {% include "partials/_empty_state.html" with title="Сессий пока нет" subtitle="Запустите синтетический поток или загрузите Excel-файл." %}
         <div class="text-center pb-4">
-          <a href="{% url 'ingestion:synthetic' %}" class="btn-primary-gradient">
-            <i class="bi bi-play-fill me-1"></i> Запустить синтетику
-          </a>
+          <button type="button" class="btn-primary-gradient"
+                  data-bs-toggle="modal" data-bs-target="#newSessionModal">
+            <i class="bi bi-play-fill me-1"></i> Новая сессия
+          </button>
         </div>
       </div>
     {% endif %}
@@ -134,6 +136,7 @@
 {{ algo_distribution|json_script:"algo-distribution-data" }}
 {{ detectors_info|json_script:"detectors-info-data" }}
 {% include "partials/_detector_modal.html" %}
+{% include "partials/_new_session_modal.html" %}
 {% endblock %}
 
 {% block extra_js %}

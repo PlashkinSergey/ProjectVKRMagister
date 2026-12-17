@@ -7,9 +7,10 @@
     <h1 class="page-title">Сессии анализа</h1>
     <p class="page-subtitle">Управление потоками данных и результатами детекции</p>
   </div>
-  <a href="{% url 'ingestion:upload' %}" class="btn-primary-gradient">
+  <button type="button" class="btn-primary-gradient"
+          data-bs-toggle="modal" data-bs-target="#newSessionModal">
     <i class="bi bi-plus-lg me-1"></i> Новая сессия
-  </a>
+  </button>
 </div>
 
 <div class="card-surface">
@@ -103,6 +104,7 @@
 
 {{ detectors_info|json_script:"detectors-info-data" }}
 {% include "partials/_detector_modal.html" %}
+{% include "partials/_new_session_modal.html" %}
 {% endblock %}
 
 {% block extra_js %}

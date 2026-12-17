@@ -19,7 +19,6 @@ class SessionState:
     session_id: int
     pipeline: DriftPipeline
     base_time: datetime
-    snapshot_idx: int = 0
     snapshots: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
 
@@ -76,14 +75,6 @@ class StreamProcessor:
         )
 
     def handle(self, payload: dict) -> bool:
-        """
-        Обрабатывает одно сообщение из Kafka.
-        Возвращает True, если сообщение можно коммитить сейчас
-        (eof успешно финализирован или сообщение пропущено).
-        Возвращает False для сообщений данных, которые копятся в state —
-        их offset не коммитим, чтобы при рестарте consumer'а сессия
-        перечиталась с начала.
-        """
         session_id = payload.get("session_id")
         if session_id is None:
             logger.warning("Message without session_id: %s", payload)
@@ -116,12 +107,9 @@ class StreamProcessor:
             return True
 
         sig = state.pipeline.push(val)
+        ts = state.base_time + timedelta(milliseconds=sig.seq * 10)
 
         if sig.snapshot_due:
-            ts = state.base_time + timedelta(
-                milliseconds=state.snapshot_idx * 10
-            )
-            state.snapshot_idx += 1
             state.snapshots.append({
                 "seq": sig.seq,
                 "timestamp": ts,
@@ -144,6 +132,7 @@ class StreamProcessor:
             for ev in sig.events:
                 ev_copy = dict(ev)
                 ev_copy["seq"] = sig.seq
+                ev_copy["detected_at"] = ts
                 state.events.append(ev_copy)
 
         return False
@@ -162,11 +151,12 @@ class StreamProcessor:
                 .values_list("code", "id")
             )
 
+        now = timezone.now()
         try:
             with transaction.atomic():
                 updated = StreamSession.objects.filter(
                     pk=state.session_id, status="running"
-                ).update(status="finished", finished_at=timezone.now())
+                ).update(status="finished", finished_at=now)
 
                 if updated == 0:
                     logger.warning(
@@ -204,6 +194,7 @@ class StreamProcessor:
                                 confirmed=bool(ev.get("confirmed", True)),
                                 details=ev.get("details", {}),
                                 seq=ev.get("seq"),
+                                detected_at=ev.get("detected_at") or now,
                             )
                         )
                     if event_objs:

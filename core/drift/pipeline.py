@@ -10,6 +10,10 @@ from .config import DriftConfig
 from .kl_divergence import detect_kl
 from .ks_test import detect_ks
 
+# Сколько подряд идущих "не-дрейфовых" снимков нужно, чтобы выйти из состояния дрейфа.
+# Защищает от дребезга p-value / KL около порога в переходный период.
+KS_KL_HYSTERESIS = 3
+
 
 @dataclass
 class DriftSignal:
@@ -51,9 +55,13 @@ class DriftPipeline:
         self.buffer: deque[float] = deque(maxlen=cfg.current_window)
         self._n = 0
 
+        # Эпизоды + счётчики гистерезиса
         self._ks_in_drift = False
+        self._ks_non_drift_streak = 0
         self._kl_in_drift = False
+        self._kl_non_drift_streak = 0
 
+        # Консенсус
         self._last_adwin_fire_n: Optional[int] = None
         self._adwin_last_event_n: Optional[int] = None
         self._consensus_armed = False
@@ -64,6 +72,7 @@ class DriftPipeline:
         self.buffer.append(float(value))
         sig = DriftSignal(seq=self._n - 1)
 
+        # ---------- ADWIN ----------
         if self.adwin is not None:
             self.adwin.update(value)
             sig.adwin_width = self.adwin.width
@@ -98,6 +107,7 @@ class DriftPipeline:
                         })
                         self._adwin_last_event_n = self._n
 
+        # ---------- Батчевые тесты и консенсус ----------
         if (len(self.buffer) == self.cfg.current_window
                 and self._n % self.cfg.snapshot_every == 0):
 
@@ -110,6 +120,7 @@ class DriftPipeline:
             ks_result = None
             kl_result = None
 
+            # ---------- KS ----------
             if self.need_ks:
                 ks_result = detect_ks(self.reference, cur, self.cfg.ks_threshold)
                 sig.ks_statistic = ks_result.statistic
@@ -117,23 +128,30 @@ class DriftPipeline:
                 sig.ks_drift = ks_result.drift_detected
 
                 if "ks" in self.enabled:
-                    if ks_result.drift_detected and not self._ks_in_drift:
-                        sig.events.append({
-                            "detector_code": "ks",
-                            "drift_type": "concept",
-                            "score": float(ks_result.p_value),
-                            "threshold": float(self.cfg.ks_threshold),
-                            "confirmed": True,
-                            "details": {
-                                "statistic": ks_result.statistic,
-                                "p_value": ks_result.p_value,
-                                "n": self._n,
-                            },
-                        })
-                        self._ks_in_drift = True
-                    elif not ks_result.drift_detected:
-                        self._ks_in_drift = False
+                    if ks_result.drift_detected:
+                        self._ks_non_drift_streak = 0
+                        if not self._ks_in_drift:
+                            sig.events.append({
+                                "detector_code": "ks",
+                                "drift_type": "concept",
+                                "score": float(ks_result.p_value),
+                                "threshold": float(self.cfg.ks_threshold),
+                                "confirmed": True,
+                                "details": {
+                                    "statistic": ks_result.statistic,
+                                    "p_value": ks_result.p_value,
+                                    "n": self._n,
+                                },
+                            })
+                            self._ks_in_drift = True
+                    else:
+                        if self._ks_in_drift:
+                            self._ks_non_drift_streak += 1
+                            if self._ks_non_drift_streak >= KS_KL_HYSTERESIS:
+                                self._ks_in_drift = False
+                                self._ks_non_drift_streak = 0
 
+            # ---------- KL ----------
             if self.need_kl:
                 kl_result = detect_kl(
                     self.reference,
@@ -145,22 +163,29 @@ class DriftPipeline:
                 sig.kl_drift = kl_result.drift_detected
 
                 if "kl" in self.enabled:
-                    if kl_result.drift_detected and not self._kl_in_drift:
-                        sig.events.append({
-                            "detector_code": "kl",
-                            "drift_type": "concept",
-                            "score": float(kl_result.value),
-                            "threshold": float(self.cfg.kl_threshold),
-                            "confirmed": True,
-                            "details": {
-                                "value": kl_result.value,
-                                "n": self._n,
-                            },
-                        })
-                        self._kl_in_drift = True
-                    elif not kl_result.drift_detected:
-                        self._kl_in_drift = False
+                    if kl_result.drift_detected:
+                        self._kl_non_drift_streak = 0
+                        if not self._kl_in_drift:
+                            sig.events.append({
+                                "detector_code": "kl",
+                                "drift_type": "concept",
+                                "score": float(kl_result.value),
+                                "threshold": float(self.cfg.kl_threshold),
+                                "confirmed": True,
+                                "details": {
+                                    "value": kl_result.value,
+                                    "n": self._n,
+                                },
+                            })
+                            self._kl_in_drift = True
+                    else:
+                        if self._kl_in_drift:
+                            self._kl_non_drift_streak += 1
+                            if self._kl_non_drift_streak >= KS_KL_HYSTERESIS:
+                                self._kl_in_drift = False
+                                self._kl_non_drift_streak = 0
 
+            # ---------- Консенсус ----------
             if "consensus" in self.enabled and self._consensus_armed:
                 if (self._consensus_pending_until_n is not None
                         and self._n <= self._consensus_pending_until_n):

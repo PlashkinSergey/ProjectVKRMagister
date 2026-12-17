@@ -144,9 +144,7 @@ class SyntheticSessionService:
 
         async with self.uow_factory() as uow:
             if algorithms:
-                selected_detectors = await uow.detectors.alist_by_codes(
-                    algorithms
-                )
+                selected_detectors = await uow.detectors.alist_by_codes(algorithms)
             else:
                 selected_detectors = await uow.detectors.alist_active()
 
@@ -216,6 +214,7 @@ class ExcelSessionService:
             file_obj,
             max_rows=ingestion_cfg["max_rows"],
             max_size_mb=ingestion_cfg["max_size_mb"],
+            min_rows=ref_window + 1,
         )
         if not parse_result.ok:
             raise ValueError(
@@ -225,21 +224,13 @@ class ExcelSessionService:
         values = parse_result.values
         timestamps = parse_result.timestamps
 
-        if len(values) <= ref_window:
-            raise ValueError(
-                f"В файле {len(values)} строк(и), нужно больше "
-                f"размера эталонного окна ({ref_window})"
-            )
-
         reference = values[:ref_window]
         stream = values[ref_window:]
         stream_timestamps = timestamps[ref_window:]
 
         async with self.uow_factory() as uow:
             if algorithms:
-                selected_detectors = await uow.detectors.alist_by_codes(
-                    algorithms
-                )
+                selected_detectors = await uow.detectors.alist_by_codes(algorithms)
             else:
                 selected_detectors = await uow.detectors.alist_active()
 
@@ -269,9 +260,7 @@ class ExcelSessionService:
         try:
             await service.analyze(stream, timestamps=stream_timestamps)
         except Exception:
-            logger.exception(
-                "Ошибка анализа Excel-сессии #%s", session_id
-            )
+            logger.exception("Ошибка анализа Excel-сессии #%s", session_id)
             await sync_to_async(
                 _mark_failed_tx, thread_sensitive=True
             )(session_id)

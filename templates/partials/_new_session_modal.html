@@ -1,0 +1,81 @@
+<div class="modal fade" id="newSessionModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content" style="border-radius: 18px; border: none; box-shadow: var(--shadow-lg);">
+      <div class="modal-header border-0 pb-0">
+        <div>
+          <h5 class="modal-title fw-bold mb-1">Новая сессия анализа</h5>
+          <p class="text-muted small mb-0">Выберите, откуда взять поток данных</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+
+      <div class="modal-body p-4">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <a href="{% url 'ingestion:synthetic' %}"
+               class="d-block text-decoration-none text-reset h-100">
+              <div class="border rounded-3 p-4 h-100 session-option"
+                   style="transition: all 0.2s;">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                  <div class="session-icon synthetic">
+                    <i class="bi bi-shuffle"></i>
+                  </div>
+                  <div>
+                    <div class="fw-bold">Синтетика</div>
+                    <div class="text-muted small">Сгенерировать поток</div>
+                  </div>
+                </div>
+                <p class="small text-muted mb-0">
+                  Задайте сценарий дрейфа (abrupt, gradual, variance, seasonal),
+                  количество точек и выберите алгоритмы анализа.
+                </p>
+              </div>
+            </a>
+          </div>
+
+          <div class="col-md-6">
+            <a href="{% url 'ingestion:upload' %}"
+               class="d-block text-decoration-none text-reset h-100">
+              <div class="border rounded-3 p-4 h-100 session-option"
+                   style="transition: all 0.2s;">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                  <div class="session-icon excel">
+                    <i class="bi bi-file-earmark-spreadsheet"></i>
+                  </div>
+                  <div>
+                    <div class="fw-bold">Загрузка Excel</div>
+                    <div class="text-muted small">.xlsx с колонками time и value</div>
+                  </div>
+                </div>
+                <p class="small text-muted mb-0">
+                  Загрузите готовый файл с временным рядом. Система валидирует
+                  формат и прогонит выбранные алгоритмы детекции.
+                </p>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    // Hover-эффект для карточек выбора
+    document.querySelectorAll('.session-option').forEach(card => {
+      card.addEventListener('mouseenter', () => {
+        card.style.borderColor = 'var(--primary)';
+        card.style.background = 'var(--primary-soft)';
+        card.style.transform = 'translateY(-2px)';
+        card.style.boxShadow = 'var(--shadow-md)';
+      });
+      card.addEventListener('mouseleave', () => {
+        card.style.borderColor = '';
+        card.style.background = '';
+        card.style.transform = '';
+        card.style.boxShadow = '';
+      });
+    });
+  })();
+</script>
