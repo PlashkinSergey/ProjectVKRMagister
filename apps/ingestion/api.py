@@ -10,6 +10,7 @@ from apps.ingestion.services import (
 )
 from apps.streams.serializers import SyntheticRequestSerializer
 from apps.users.decorators import get_auth_user_sync
+from apps.users.permissions import is_analyst_user
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,10 @@ def _read_upload_sync(request):
     return file_obj, algorithms
 
 
+def _check_json_content_type(request) -> bool:
+    return (request.content_type or "").lower().split(";")[0].strip() == "application/json"
+
+
 async def synthetic_create(request):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
@@ -47,10 +52,16 @@ async def synthetic_create(request):
     if not user:
         return JsonResponse({"detail": "Unauthorized"}, status=401)
 
-    if user.role not in ("admin", "analyst"):
+    if not is_analyst_user(user):
         return JsonResponse(
             {"detail": "Forbidden: требуется роль analyst или admin"},
             status=403,
+        )
+
+    if not _check_json_content_type(request):
+        return JsonResponse(
+            {"detail": "Unsupported Media Type: ожидается application/json"},
+            status=415,
         )
 
     raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
@@ -58,6 +69,9 @@ async def synthetic_create(request):
         payload = json.loads(raw_body or b"{}")
     except ValueError:
         return JsonResponse({"detail": "Invalid JSON body"}, status=400)
+
+    if not isinstance(payload, dict):
+        return JsonResponse({"detail": "JSON payload must be an object"}, status=400)
 
     ser = SyntheticRequestSerializer(data=payload)
     is_valid, result = await sync_to_async(
@@ -94,7 +108,7 @@ async def excel_create(request):
     if not user:
         return JsonResponse({"detail": "Unauthorized"}, status=401)
 
-    if user.role not in ("admin", "analyst"):
+    if not is_analyst_user(user):
         return JsonResponse(
             {"detail": "Forbidden: требуется роль analyst или admin"},
             status=403,

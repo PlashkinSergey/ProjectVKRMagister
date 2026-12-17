@@ -36,6 +36,7 @@ def _persist_analysis_tx(
     events: list[dict],
     detector_id_map: dict[str, int],
 ) -> None:
+    now = timezone.now()
     with transaction.atomic():
         if snapshots:
             objs = [
@@ -65,6 +66,7 @@ def _persist_analysis_tx(
                         confirmed=bool(ev.get("confirmed", True)),
                         details=ev.get("details", {}),
                         seq=ev.get("seq"),
+                        detected_at=ev.get("detected_at") or now,
                     )
                 )
             if event_objs:
@@ -110,22 +112,17 @@ class DriftAnalysisService:
         events: list[dict] = []
 
         base_time = timezone.now()
-        snapshot_idx = 0
+
+        def ts_for_seq(seq: int) -> datetime:
+            if timestamps is not None and 0 <= seq < len(timestamps):
+                return timestamps[seq]
+            return base_time + timedelta(milliseconds=seq * 10)
 
         for value in stream:
             sig = self.pipeline.push(float(value))
 
             if sig.snapshot_due:
-                if (
-                    timestamps is not None
-                    and 0 <= sig.seq < len(timestamps)
-                ):
-                    ts = timestamps[sig.seq]
-                else:
-                    ts = base_time + timedelta(
-                        milliseconds=snapshot_idx * 10
-                    )
-                snapshot_idx += 1
+                ts = ts_for_seq(sig.seq)
 
                 snapshots.append({
                     "seq": sig.seq,
@@ -146,9 +143,11 @@ class DriftAnalysisService:
                 })
 
             if sig.events:
+                event_ts = ts_for_seq(sig.seq)
                 for ev in sig.events:
                     ev_copy = dict(ev)
                     ev_copy["seq"] = sig.seq
+                    ev_copy["detected_at"] = event_ts
                     events.append(ev_copy)
 
         event_codes = list({

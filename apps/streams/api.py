@@ -1,4 +1,5 @@
 import json
+import re
 
 from asgiref.sync import sync_to_async
 from django.http import HttpResponse, JsonResponse
@@ -6,12 +7,24 @@ from django.http import HttpResponse, JsonResponse
 from apps.streams.deps import container
 from apps.streams.models import StreamSession
 from apps.users.decorators import get_auth_user_sync
+from apps.users.permissions import is_analyst_user
 from .serializers import (
     DetectorSerializer,
     DriftEventSerializer,
     MetricPointSerializer,
     SessionListItemSerializer,
 )
+
+MAX_PK = 2**63 - 1
+SCENARIO_RE = re.compile(r"^[a-zA-Z0-9_\-]{1,64}$")
+
+
+def _valid_pk(pk: int) -> bool:
+    return isinstance(pk, int) and 0 < pk <= MAX_PK
+
+
+def _check_json_content_type(request) -> bool:
+    return (request.content_type or "").lower().split(";")[0].strip() == "application/json"
 
 
 @sync_to_async(thread_sensitive=True)
@@ -123,6 +136,9 @@ async def session_detail(request, pk: int):
     if request.method not in ("GET", "PATCH", "DELETE"):
         return JsonResponse({"detail": "Method not allowed"}, status=405)
 
+    if not _valid_pk(pk):
+        return JsonResponse({"detail": "Not found"}, status=404)
+
     user = await _require_user(request)
     if not user:
         return JsonResponse({"detail": "Unauthorized"}, status=401)
@@ -134,7 +150,7 @@ async def session_detail(request, pk: int):
         return JsonResponse({"detail": "Not found"}, status=404)
 
     if request.method in ("PATCH", "DELETE"):
-        if user.role not in ("admin", "analyst"):
+        if not is_analyst_user(user):
             return JsonResponse({"detail": "Forbidden"}, status=403)
         if user.role != "admin" and session.created_by_id != user.id:
             return JsonResponse({"detail": "Forbidden"}, status=403)
@@ -150,22 +166,34 @@ async def session_detail(request, pk: int):
         await StreamSession.objects.filter(pk=pk).adelete()
         return HttpResponse(status=204)
 
+    if not _check_json_content_type(request):
+        return JsonResponse(
+            {"detail": "Unsupported Media Type: ожидается application/json"},
+            status=415,
+        )
+
     raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
     try:
         payload = json.loads(raw_body or b"{}")
     except ValueError:
         return JsonResponse({"detail": "Invalid JSON"}, status=400)
 
+    if not isinstance(payload, dict):
+        return JsonResponse({"detail": "JSON payload must be an object"}, status=400)
+
     allowed = {"scenario", "status"}
     updates = {k: v for k, v in payload.items() if k in allowed}
     if not updates:
         return JsonResponse({"detail": "No allowed fields"}, status=400)
 
-    if "status" in updates and updates["status"] not in StreamSession.Status.values:
-        return JsonResponse({"detail": "Invalid status"}, status=400)
+    if "status" in updates:
+        if updates["status"] not in StreamSession.Status.values:
+            return JsonResponse({"detail": "Invalid status"}, status=400)
 
-    if "scenario" in updates and not isinstance(updates["scenario"], str):
-        return JsonResponse({"detail": "Invalid scenario"}, status=400)
+    if "scenario" in updates:
+        val = updates["scenario"]
+        if not isinstance(val, str) or not SCENARIO_RE.match(val):
+            return JsonResponse({"detail": "Invalid scenario"}, status=400)
 
     await StreamSession.objects.filter(pk=pk).aupdate(**updates)
     return JsonResponse({"updated": updates})
@@ -174,6 +202,9 @@ async def session_detail(request, pk: int):
 async def session_metrics(request, pk: int):
     if request.method != "GET":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
+
+    if not _valid_pk(pk):
+        return JsonResponse({"detail": "Not found"}, status=404)
 
     user = await _require_user(request)
     if not user:

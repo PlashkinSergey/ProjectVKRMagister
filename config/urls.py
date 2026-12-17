@@ -4,6 +4,11 @@ from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
+handler400 = "config.error_views.error_400"
+handler403 = "config.error_views.error_403"
+handler404 = "config.error_views.error_404"
+handler500 = "config.error_views.error_500"
+
 urlpatterns = [
     path("admin/", admin.site.urls),
     path(

@@ -2,20 +2,6 @@ from pathlib import Path
 
 import environ
 
-import tempfile
-
-FILE_UPLOAD_TEMP_DIR = tempfile.gettempdir()
-
-# config/settings/base.py
-
-LANGUAGE_CODE = "ru-ru"
-TIME_ZONE = "Europe/Moscow"
-USE_I18N = True
-USE_TZ = True
-
-# Добавьте эту строку
-LANGUAGES_BIDI = []
-
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 env = environ.Env(
@@ -35,14 +21,15 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "apps.users",
     "rest_framework",
+    "apps.users",
     "apps.streams",
     "apps.ingestion",
     "apps.dashboard",
 ]
 
 MIDDLEWARE = [
+    "config.middleware.RequestContextMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -50,6 +37,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "config.middleware.AdminAccessMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -71,19 +59,19 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-#DATABASES = {"default": env.db("DATABASE_URL", default="sqlite:///db.sqlite3")}
+# ----- База данных -----
 DATABASES = {
     "default": env.db(
         "DATABASE_URL",
-        default="postgres://drift:drift@localhost:5432/drift",
+        default="postgres://postgres@localhost:5432/drift",
     )
 }
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
 DATABASES["default"]["CONN_HEALTH_CHECKS"] = env.bool(
     "DB_CONN_HEALTH_CHECKS", default=True
 )
-
 DATABASES["default"].setdefault("OPTIONS", {})
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
@@ -109,7 +97,7 @@ LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/login/"
 
-# ===== Параметры системы, читаются из env =====
+# ===== Параметры системы =====
 DRIFT_CONFIG = {
     "reference_window": env.int("DRIFT_REFERENCE_WINDOW", default=300),
     "current_window": env.int("DRIFT_CURRENT_WINDOW", default=300),
@@ -125,6 +113,15 @@ DRIFT_CONFIG = {
 INGESTION_CONFIG = {
     "max_size_mb": env.int("UPLOAD_MAX_SIZE_MB", default=10),
     "max_rows": env.int("UPLOAD_MAX_ROWS", default=200000),
+}
+
+KAFKA_CONFIG = {
+    "enable_kafka": env.bool("ENABLE_KAFKA", default=False),
+    "bootstrap_servers": env("KAFKA_BOOTSTRAP_SERVERS", default="localhost:9092"),
+    "topic_stream": env("KAFKA_TOPIC_STREAM", default="stream.raw"),
+    "consumer_group": env("KAFKA_CONSUMER_GROUP", default="drift-consumer-v1"),
+    "auto_offset_reset": env("KAFKA_AUTO_OFFSET_RESET", default="earliest"),
+    "poll_timeout": env.float("KAFKA_POLL_TIMEOUT", default=1.0),
 }
 
 REST_FRAMEWORK = {
@@ -143,11 +140,43 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": None,
 }
 
-KAFKA_CONFIG = {
-    "enable_kafka": env.bool("ENABLE_KAFKA", default=False),
-    "bootstrap_servers": env("KAFKA_BOOTSTRAP_SERVERS", default="localhost:9092"),
-    "topic_stream": env("KAFKA_TOPIC_STREAM", default="stream.raw"),
-    "consumer_group": env("KAFKA_CONSUMER_GROUP", default="drift-consumer-v1"),
-    "auto_offset_reset": env("KAFKA_AUTO_OFFSET_RESET", default="earliest"),
-    "poll_timeout": env.float("KAFKA_POLL_TIMEOUT", default=1.0),
+# ===== Безопасность =====
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_HTTPONLY = False  # JS-фронт читает токен для fetch
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
+
+# ===== Лимиты на загрузку =====
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000
+
+# ===== Логирование =====
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "verbose": {
+            "format": "{asctime} [{levelname}] {name}: {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "verbose",
+        },
+    },
+    "loggers": {
+        "drift.requests": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "django.security": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
+    "root": {"handlers": ["console"], "level": "INFO"},
 }
