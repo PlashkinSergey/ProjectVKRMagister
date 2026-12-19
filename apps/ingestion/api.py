@@ -55,7 +55,7 @@ def _check_json_content_type(request) -> bool:
     request=OpenApiTypes.OBJECT,
     responses={201: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
 )
-async def synthetic_create(request):
+async def synthetic_create(request, payload=None):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed"}, status=405)
 
@@ -69,17 +69,19 @@ async def synthetic_create(request):
             status=403,
         )
 
-    if not _check_json_content_type(request):
-        return JsonResponse(
-            {"detail": "Unsupported Media Type: ожидается application/json"},
-            status=415,
-        )
-
-    raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
-    try:
-        payload = json.loads(raw_body or b"{}")
-    except ValueError:
-        return JsonResponse({"detail": "Invalid JSON body"}, status=400)
+    # Если payload уже передан (из DRF-обёртки), body не читаем —
+    # иначе получим RawPostDataException при уже распарсенном потоке.
+    if payload is None:
+        if not _check_json_content_type(request):
+            return JsonResponse(
+                {"detail": "Unsupported Media Type: ожидается application/json"},
+                status=415,
+            )
+        raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
+        try:
+            payload = json.loads(raw_body or b"{}")
+        except ValueError:
+            return JsonResponse({"detail": "Invalid JSON body"}, status=400)
 
     if not isinstance(payload, dict):
         return JsonResponse({"detail": "JSON payload must be an object"}, status=400)

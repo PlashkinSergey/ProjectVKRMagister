@@ -240,7 +240,7 @@ async def sessions_list(request):
     ],
     responses={200: OpenApiTypes.OBJECT},
 )
-async def session_detail(request, pk: int):
+async def session_detail(request, pk: int, payload=None):
     if request.method not in ("GET", "PATCH", "DELETE"):
         return JsonResponse({"detail": "Method not allowed"}, status=405)
 
@@ -274,17 +274,19 @@ async def session_detail(request, pk: int):
         await StreamSession.objects.filter(pk=pk).adelete()
         return HttpResponse(status=204)
 
-    if not _check_json_content_type(request):
-        return JsonResponse(
-            {"detail": "Unsupported Media Type: ожидается application/json"},
-            status=415,
-        )
-
-    raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
-    try:
-        payload = json.loads(raw_body or b"{}")
-    except ValueError:
-        return JsonResponse({"detail": "Invalid JSON"}, status=400)
+    # PATCH: payload может прийти из DRF-обёртки (request.data),
+    # иначе читаем body (прямой Django-view).
+    if payload is None:
+        if not _check_json_content_type(request):
+            return JsonResponse(
+                {"detail": "Unsupported Media Type: ожидается application/json"},
+                status=415,
+            )
+        raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
+        try:
+            payload = json.loads(raw_body or b"{}")
+        except ValueError:
+            return JsonResponse({"detail": "Invalid JSON"}, status=400)
 
     if not isinstance(payload, dict):
         return JsonResponse({"detail": "JSON payload must be an object"}, status=400)
@@ -369,7 +371,7 @@ async def detectors_catalog(request):
     request=OpenApiTypes.OBJECT,
     responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
 )
-async def detector_settings(request):
+async def detector_settings(request, payload=None):
     if request.method not in ("GET", "POST"):
         return JsonResponse({"detail": "Method not allowed"}, status=405)
 
@@ -398,17 +400,17 @@ async def detector_settings(request):
             status=403,
         )
 
-    if not _check_json_content_type(request):
-        return JsonResponse(
-            {"detail": "Unsupported Media Type: ожидается application/json"},
-            status=415,
-        )
-
-    raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
-    try:
-        payload = json.loads(raw_body or b"{}")
-    except ValueError:
-        return JsonResponse({"detail": "Invalid JSON"}, status=400)
+    if payload is None:
+        if not _check_json_content_type(request):
+            return JsonResponse(
+                {"detail": "Unsupported Media Type: ожидается application/json"},
+                status=415,
+            )
+        raw_body = await sync_to_async(_read_body_sync, thread_sensitive=True)(request)
+        try:
+            payload = json.loads(raw_body or b"{}")
+        except ValueError:
+            return JsonResponse({"detail": "Invalid JSON"}, status=400)
 
     if not isinstance(payload, dict):
         return JsonResponse({"detail": "JSON payload must be an object"}, status=400)
